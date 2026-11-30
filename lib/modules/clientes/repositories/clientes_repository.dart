@@ -26,6 +26,36 @@ class ClientesRepository {
   final List<ClienteModel> _clients;
   var _nextId = 6;
 
+  Future<ClienteModel> create(ClienteModel client) async {
+    if (demoMode) throw StateError('Usa el registro demo en modo demo.');
+    final response = await _dio!.post<Map<String, dynamic>>(
+      '/clientes',
+      data: client.toApiPayload(),
+    );
+    if (response.data == null) throw const FormatException('Respuesta vacía.');
+    return ClienteModel.fromApi(response.data!);
+  }
+
+  Future<ClienteModel> update(ClienteModel client,
+      {bool includeOptionalFields = false}) async {
+    if (demoMode) return updateDemo(client);
+    final response = await _dio!.patch<Map<String, dynamic>>(
+      '/clientes/${client.id}',
+      data: {
+        ...client.toApiPayload(),
+        if (includeOptionalFields) ...{
+          'fecha_nacimiento':
+              client.fechaNacimiento?.toIso8601String().split('T').first,
+          'domicilio': client.direccion,
+          'referido_por': client.referidoPor,
+          'observaciones_generales': client.observaciones,
+        },
+      },
+    );
+    if (response.data == null) throw const FormatException('Respuesta vacía.');
+    return ClienteModel.fromApi(response.data!);
+  }
+
   Future<List<ClienteModel>?> load(UserRole role) async {
     if (demoMode) return loadSynchronously(role);
     final clients = <ClienteModel>[];

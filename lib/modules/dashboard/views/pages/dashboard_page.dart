@@ -641,7 +641,6 @@ class DashboardPage extends ConsumerWidget {
                     color: AppTheme.inkSecondary,
                   ),
                 ),
-                const Text('El periodo financiero va de viernes a jueves.'),
                 TextButton(
                   onPressed: () => context.go('/cortes'),
                   child: const Text('Consultar cortes'),

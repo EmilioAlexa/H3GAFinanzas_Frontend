@@ -3,10 +3,14 @@ import 'package:h3ga_finanzas/app/router/route_roles.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
 
 void main() {
-  test('only advisor can open client creation route', () {
+  test('advisor and administration can open client creation route', () {
     expect(
       allowedRolesForLocation('/clientes/nuevo'),
-      {UserRole.asesor},
+      {
+        UserRole.asesor,
+        UserRole.administrador,
+        UserRole.administradorFinanciero
+      },
     );
   });
 

@@ -347,7 +347,7 @@ class AppShell extends ConsumerWidget {
                     ),
                     child: Text(
                       '$validationCount',
-                      style: TextStyle(
+                      style: const TextStyle(
                         color: AppTheme.black,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,

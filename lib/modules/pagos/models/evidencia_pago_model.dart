@@ -11,6 +11,7 @@ class EvidenciaPagoModel {
     this.tipoCompatibleConMetodo = false,
     this.demoOnly = true,
     this.previewBytes,
+    this.previewAsset,
     this.vigente = true,
     this.tipoNombre,
   });
@@ -43,4 +44,5 @@ class EvidenciaPagoModel {
   final bool tipoCompatibleConMetodo;
   final bool demoOnly;
   final Uint8List? previewBytes;
+  final String? previewAsset;
 }

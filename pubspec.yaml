@@ -43,6 +43,8 @@ flutter:
   assets:
     - assets/images/login_background.png
     - assets/images/h3ga_logo.png
+    - assets/demo/comprobante_ejemplo.pdf
+    - assets/demo/pagare_ejemplo.jpeg
   fonts:
     - family: Inter
       fonts:

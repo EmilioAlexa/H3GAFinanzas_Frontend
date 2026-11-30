@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -6,6 +7,92 @@ import 'package:h3ga_finanzas/modules/auth/auth.dart';
 import 'package:h3ga_finanzas/modules/clientes/clientes.dart';
 
 void main() {
+  test('maps real advisor, distinct contract services and operational status',
+      () {
+    final client = ClienteModel.fromApi({
+      'id': '1',
+      'nombre': 'Ana',
+      'apellido_paterno': 'López',
+      'pausado': false,
+      'usuarios': {
+        'nombre': 'Sara',
+        'apellido_paterno': 'Díaz',
+        'apellido_materno': null
+      },
+      'contratos': [
+        {
+          'servicios': {'nombre': 'APD'}
+        },
+        {
+          'servicios': {'nombre': 'Modalidad 40'}
+        },
+        {
+          'servicios': {'nombre': 'APD'}
+        },
+      ],
+      'estados_contratos': {'nombre': 'Cancelado'},
+    });
+    expect(client.asesorNombre, 'Sara Díaz');
+    expect(client.servicios, ['APD', 'Modalidad 40']);
+    expect(client.estadoOperativo, 'Activo');
+    expect(client.demoMetadata, isNull);
+    final missing = ClienteModel.fromApi({'pausado': true});
+    expect(missing.estadoOperativo, 'Pausado');
+    expect(missing.servicios, isEmpty);
+    expect(missing.asesorNombre, isNull);
+    expect(ClienteModel.fromApi({}).estadoOperativo, isNull);
+  });
+
+  test('real create and edit use POST/PATCH with DTO fields only', () async {
+    final requests = <RequestOptions>[];
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
+      ..httpClientAdapter = _JsonAdapter(
+        '{"id":"client-1","nombre":"Ana","apellido_paterno":"López"}',
+        onRequest: requests.add,
+      );
+    final repository = ClientesRepository(demoMode: false, dio: dio);
+    final input = ClienteModel(
+      id: 'client-1',
+      nombre: 'Ana',
+      apellidoPaterno: 'López',
+      asesorId: 'forbidden',
+      fechaIngreso: DateTime(2026, 1, 1),
+      fechaNacimiento: DateTime(1980, 1, 2),
+      direccion: 'Centro',
+      observaciones: 'Nota',
+    );
+    expect((await repository.create(input)).id, 'client-1');
+    expect((await repository.update(input)).id, 'client-1');
+    expect(requests.map((r) => '${r.method} ${r.path}'),
+        ['POST /clientes', 'PATCH /clientes/client-1']);
+    expect(requests.first.data, containsPair('domicilio', 'Centro'));
+    expect(requests.first.data, containsPair('fecha_nacimiento', '1980-01-02'));
+    expect(
+        requests.first.data, containsPair('observaciones_generales', 'Nota'));
+    expect(requests.first.data, isNot(contains('asesor_id')));
+    expect(requests.first.data, isNot(contains('fecha_ingreso')));
+  });
+
+  test('real list fetches every backend page without demo fallback', () async {
+    final requests = <RequestOptions>[];
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
+      ..httpClientAdapter = _JsonAdapter('',
+          onRequest: requests.add,
+          respond: (request) => jsonEncode({
+                'data': [
+                  {
+                    'id': 'client-${request.queryParameters['page']}',
+                    'nombre': 'Real',
+                    'apellido_paterno': 'Cliente'
+                  }
+                ],
+                'pagination': {'totalPages': 2},
+              }));
+    final clients = await ClientesRepository(demoMode: false, dio: dio)
+        .load(UserRole.asesor);
+    expect(clients!.map((c) => c.id), ['client-1', 'client-2']);
+    expect(requests.map((r) => r.queryParameters['page']), [1, 2]);
+  });
   test('advisor only receives the clients assigned in the demo dataset',
       () async {
     final repository = ClientesRepository(demoMode: true);
@@ -102,15 +189,19 @@ void main() {
 }
 
 class _JsonAdapter implements HttpClientAdapter {
-  _JsonAdapter(this.body);
+  _JsonAdapter(this.body, {this.onRequest, this.respond});
   final String body;
+  final void Function(RequestOptions)? onRequest;
+  final String Function(RequestOptions)? respond;
 
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
-    return ResponseBody.fromString(body, 200, headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType]
-    });
+    onRequest?.call(options);
+    return ResponseBody.fromString(respond?.call(options) ?? body, 200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType]
+        });
   }
 
   @override

@@ -465,6 +465,14 @@ class ComisionDetallePage extends ConsumerWidget {
       builder: (context) => AppDialog(
         title: 'Confirmar dispersión',
         description: 'Confirma la transferencia al receptor seleccionado.',
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Confirmar')),
+        ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -479,14 +487,6 @@ class ComisionDetallePage extends ConsumerWidget {
             ),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancelar')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirmar')),
-        ],
       ),
     );
     if (confirmed != true || !context.mounted) {

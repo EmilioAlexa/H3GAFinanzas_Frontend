@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +13,7 @@ import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../controllers/clientes_controller.dart';
 import '../../models/cliente_model.dart';
+import '../../repositories/clientes_repository.dart';
 
 class ClienteFormPage extends ConsumerWidget {
   const ClienteFormPage({this.clienteId, super.key});
@@ -35,6 +37,37 @@ class ClienteFormPage extends ConsumerWidget {
             title: 'Inicia sesión para continuar',
             message: 'El formulario requiere una sesión activa.',
           );
+        }
+        if (!AppEnv.demoMode) {
+          final canCreate = clienteId == null && _canRegister(session.role);
+          final canEdit = clienteId != null &&
+              (session.role == UserRole.administrador ||
+                  session.role == UserRole.asesor);
+          if (!canCreate && !canEdit) {
+            return const AppStatePanel(
+              icon: Icons.lock_outline,
+              title: 'No tienes permiso para esta acción',
+              message: 'No tienes permiso para esta acción sobre el cliente.',
+            );
+          }
+          if (clienteId == null) return _form(context, ref, session.role, null);
+          return ref
+              .watch(
+                  clienteDetalleProvider((id: clienteId!, role: session.role)))
+              .when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, stack) => AppStatePanel(
+                  icon: Icons.cloud_off_outlined,
+                  title: 'No se pudo cargar el formulario',
+                  message: 'Inténtalo de nuevo.',
+                  action: TextButton(
+                    onPressed: () => ref.invalidate(clienteDetalleProvider(
+                        (id: clienteId!, role: session.role))),
+                    child: const Text('Reintentar'),
+                  ),
+                ),
+                data: (client) => _form(context, ref, session.role, client),
+              );
         }
         final state = ref.watch(clientesControllerProvider(session.role));
         return state.when(
@@ -73,8 +106,7 @@ class ClienteFormPage extends ConsumerWidget {
               client = matches.first;
             }
 
-            final canCreate =
-                clienteId == null && session.role == UserRole.asesor;
+            final canCreate = clienteId == null && _canRegister(session.role);
             final canEdit = client != null &&
                 (session.role == UserRole.administrador ||
                     (session.role == UserRole.asesor &&
@@ -85,7 +117,7 @@ class ClienteFormPage extends ConsumerWidget {
                 icon: Icons.lock_outline,
                 title: 'No tienes permiso para esta acción',
                 message:
-                    'El API permite registrar clientes al asesor y editar al administrador o al asesor asignado.',
+                    'El registro está disponible para asesor, administrador y administrador financiero; la edición para administrador o asesor asignado.',
               );
             }
 
@@ -95,6 +127,12 @@ class ClienteFormPage extends ConsumerWidget {
       },
     );
   }
+
+  bool _canRegister(UserRole role) => const {
+        UserRole.asesor,
+        UserRole.administrador,
+        UserRole.administradorFinanciero,
+      }.contains(role);
 
   Widget _form(
     BuildContext context,
@@ -111,6 +149,7 @@ class ClienteFormPage extends ConsumerWidget {
     var curp = client?.curp ?? '';
     var rfc = client?.rfc ?? '';
     final editing = client != null;
+    var saving = false;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -266,46 +305,122 @@ class ClienteFormPage extends ConsumerWidget {
                           ),
                           child: const Text('Cancelar'),
                         ),
-                        FilledButton.icon(
-                          onPressed: () {
-                            if (!formKey.currentState!.validate()) return;
-                            formKey.currentState!.save();
-                            final controller = ref.read(
-                              clientesControllerProvider(role).notifier,
-                            );
-                            if (editing) {
-                              controller.updateDemo(
-                                ClienteModel(
-                                  id: client.id,
-                                  nombre: nombre,
-                                  apellidoPaterno: apellidoPaterno,
-                                  apellidoMaterno: _nullable(apellidoMaterno),
-                                  telefono: _nullable(telefono),
-                                  correoElectronico:
-                                      _nullable(correoElectronico),
-                                  curp: _nullable(curp),
-                                  rfc: _nullable(rfc),
-                                  demoMetadata: client.demoMetadata,
-                                ),
-                              );
-                              context.go('/clientes/${client.id}');
-                            } else {
-                              final created = controller.createDemo(
-                                nombre: nombre,
-                                apellidoPaterno: apellidoPaterno,
-                                apellidoMaterno: _nullable(apellidoMaterno),
-                                telefono: _nullable(telefono),
-                                correoElectronico: _nullable(correoElectronico),
-                                curp: _nullable(curp),
-                                rfc: _nullable(rfc),
-                              );
-                              context.go('/clientes/${created.id}');
-                            }
-                          },
-                          icon: const Icon(Icons.save_outlined),
-                          label: Text(
-                              editing ? 'Guardar cambios' : 'Crear cliente'),
-                        ),
+                        StatefulBuilder(
+                            builder: (context, setButtonState) =>
+                                FilledButton.icon(
+                                  onPressed: saving
+                                      ? null
+                                      : () async {
+                                          if (!formKey.currentState!
+                                              .validate()) {
+                                            return;
+                                          }
+                                          formKey.currentState!.save();
+                                          if (!AppEnv.demoMode) {
+                                            setButtonState(() => saving = true);
+                                            try {
+                                              final repository = ref.read(
+                                                  clientesRepositoryProvider);
+                                              final input = ClienteModel(
+                                                id: client?.id ?? '',
+                                                nombre: nombre,
+                                                apellidoPaterno:
+                                                    apellidoPaterno,
+                                                apellidoMaterno:
+                                                    _nullable(apellidoMaterno),
+                                                telefono: _nullable(telefono),
+                                                correoElectronico: _nullable(
+                                                    correoElectronico),
+                                                curp: _nullable(curp),
+                                                rfc: _nullable(rfc),
+                                              );
+                                              final saved = editing
+                                                  ? await repository
+                                                      .update(input)
+                                                  : await repository
+                                                      .create(input);
+                                              if (!context.mounted) return;
+                                              ref.invalidate(
+                                                  clienteDetalleProvider((
+                                                id: saved.id,
+                                                role: role
+                                              )));
+                                              ref.invalidate(
+                                                  clientesControllerProvider(
+                                                      role));
+                                              context.go(editing
+                                                  ? '/clientes/${saved.id}'
+                                                  : '/clientes');
+                                            } catch (error) {
+                                              if (!context.mounted) return;
+                                              final data = error is DioException
+                                                  ? error.response?.data
+                                                  : null;
+                                              final message = data is Map
+                                                  ? data['message']
+                                                  : null;
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(SnackBar(
+                                                content: Text(message is List
+                                                    ? message.join('\n')
+                                                    : message is String
+                                                        ? message
+                                                        : 'No se pudo guardar el cliente. Inténtalo de nuevo.'),
+                                              ));
+                                            } finally {
+                                              if (context.mounted) {
+                                                setButtonState(
+                                                    () => saving = false);
+                                              }
+                                            }
+                                            return;
+                                          }
+                                          final controller = ref.read(
+                                            clientesControllerProvider(role)
+                                                .notifier,
+                                          );
+                                          if (editing) {
+                                            controller.updateDemo(
+                                              ClienteModel(
+                                                id: client.id,
+                                                nombre: nombre,
+                                                apellidoPaterno:
+                                                    apellidoPaterno,
+                                                apellidoMaterno:
+                                                    _nullable(apellidoMaterno),
+                                                telefono: _nullable(telefono),
+                                                correoElectronico: _nullable(
+                                                    correoElectronico),
+                                                curp: _nullable(curp),
+                                                rfc: _nullable(rfc),
+                                                demoMetadata:
+                                                    client.demoMetadata,
+                                              ),
+                                            );
+                                            context
+                                                .go('/clientes/${client.id}');
+                                          } else {
+                                            final created =
+                                                controller.createDemo(
+                                              nombre: nombre,
+                                              apellidoPaterno: apellidoPaterno,
+                                              apellidoMaterno:
+                                                  _nullable(apellidoMaterno),
+                                              telefono: _nullable(telefono),
+                                              correoElectronico:
+                                                  _nullable(correoElectronico),
+                                              curp: _nullable(curp),
+                                              rfc: _nullable(rfc),
+                                            );
+                                            context
+                                                .go('/clientes/${created.id}');
+                                          }
+                                        },
+                                  icon: const Icon(Icons.save_outlined),
+                                  label: Text(editing
+                                      ? 'Guardar cambios'
+                                      : 'Crear cliente'),
+                                )),
                       ],
                     ),
                   ],

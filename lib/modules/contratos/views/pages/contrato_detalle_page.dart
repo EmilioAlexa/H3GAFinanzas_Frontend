@@ -6,6 +6,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/demo/demo_evidence_assets.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/platform/selected_file.dart';
 import '../../../../core/utils/money_formatter.dart';
@@ -254,14 +255,6 @@ class ContratoDetallePage extends ConsumerWidget {
         ? monthly * Decimal.fromInt(count)
         : Decimal.parse(contract.totalPagar!);
 
-    final paid = payments
-        .where((item) => item.estado == 'Validado')
-        .fold<Decimal>(Decimal.zero, (sum, item) => sum + item.monto);
-
-    final balance = contract.saldoPendiente == null
-        ? total - paid
-        : Decimal.parse(contract.saldoPendiente!);
-
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -273,11 +266,8 @@ class ContratoDetallePage extends ConsumerWidget {
             spacing: AppTheme.space8,
             runSpacing: AppTheme.space4,
             children: [
-              _field(
-                  'Total a pagar',
-                  AppEnv.demoMode
-                      ? MoneyFormatter.format(total)
-                      : '20,000.00'),
+              _field('Total a pagar',
+                  AppEnv.demoMode ? MoneyFormatter.format(total) : '20,000.00'),
               _field(
                   'Monto mensual',
                   AppEnv.demoMode || contract.montoMensual != null
@@ -402,53 +392,61 @@ class ContratoDetallePage extends ConsumerWidget {
     final signedDocument = contract.documentos.firstOrNull;
 
     return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Documentos y actividad',
-              style: Theme.of(context).textTheme.titleLarge),
-          const Divider(height: AppTheme.space6),
-          if (!AppEnv.demoMode)
-            ContractDocumentsPanel(
-                contractId: contract.id, ready: contract.documentsReady)
-          else
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Documentos y actividad',
+                style: Theme.of(context).textTheme.titleLarge),
+            const Divider(height: AppTheme.space6),
+            if (!AppEnv.demoMode)
+              ContractDocumentsPanel(
+                  contractId: contract.id, ready: contract.documentsReady)
+            else
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.description_outlined,
+                    color: AppTheme.secondaryDark),
+                title: const Text('Contrato firmado'),
+                trailing: AppBadge(
+                  label: signedDocument == null
+                      ? 'PDF'
+                      : _fileExtension(signedDocument.name).toUpperCase(),
+                  tone: AppBadgeTone.info,
+                ),
+                onTap: () => _showSignedDocument(
+                  context,
+                  contract,
+                  signedDocument,
+                  demoAsset:
+                      signedDocument == null ? DemoEvidenceAssets.pdf : null,
+                ),
+              ),
+            const Divider(height: 1),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.description_outlined,
+              leading: const Icon(Icons.credit_card_outlined,
                   color: AppTheme.secondaryDark),
-              title: const Text('Contrato firmado'),
-              trailing: AppBadge(
-                label: signedDocument == null
-                    ? 'Sin archivo'
-                    : _fileExtension(signedDocument.name).toUpperCase(),
-                tone: signedDocument == null
-                    ? AppBadgeTone.neutral
-                    : AppBadgeTone.info,
-              ),
-              onTap: () =>
-                  _showSignedDocument(context, contract, signedDocument),
+              title: const Text('Pagos realizados'),
+              subtitle: AppEnv.demoMode
+                  ? null
+                  : const Text('Pendiente de integración'),
+              trailing: AppEnv.demoMode
+                  ? Text('${payments.length}',
+                      style: const TextStyle(fontWeight: FontWeight.w700))
+                  : null,
             ),
-          const Divider(height: 1),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.credit_card_outlined,
-                color: AppTheme.secondaryDark),
-            title: const Text('Pagos realizados'),
-            trailing: Text(
-                AppEnv.demoMode
-                    ? '${payments.length}'
-                    : 'Pendiente de integración',
-                style: const TextStyle(fontWeight: FontWeight.w700)),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.history, color: AppTheme.secondaryDark),
-            title: const Text('Historial de cambios'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _showContractHistory(context, contract),
-          ),
-        ],
+            const Divider(height: 1),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.history, color: AppTheme.secondaryDark),
+              title: const Text('Historial de cambios'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showContractHistory(context, contract),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -456,8 +454,25 @@ class ContratoDetallePage extends ConsumerWidget {
   Future<void> _showSignedDocument(
     BuildContext context,
     ContratoModel contract,
-    SelectedFile? file,
-  ) async {
+    SelectedFile? file, {
+    String? demoAsset,
+  }) async {
+    if (file == null && AppEnv.demoMode && demoAsset != null) {
+      try {
+        final bytes = await DemoEvidenceAssets.load(demoAsset);
+        if (!context.mounted) return;
+        file = SelectedFile(name: demoAsset.split('/').last, bytes: bytes);
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No se pudo cargar el documento de ejemplo.'),
+            ),
+          );
+        }
+        return;
+      }
+    }
     if (file == null) {
       await showDialog<void>(
         context: context,
@@ -480,7 +495,8 @@ class ContratoDetallePage extends ConsumerWidget {
       return;
     }
 
-    final isPdf = file.name.toLowerCase().endsWith('.pdf');
+    final document = file;
+    final isPdf = document.name.toLowerCase().endsWith('.pdf');
 
     await showDialog<void>(
       context: context,
@@ -490,12 +506,12 @@ class ContratoDetallePage extends ConsumerWidget {
           height: 620,
           child: isPdf
               ? PdfViewer.data(
-                  file.bytes,
-                  sourceName: file.name,
+                  document.bytes,
+                  sourceName: document.name,
                   params: const PdfViewerParams(),
                 )
               : InteractiveViewer(
-                  child: Image.memory(file.bytes, fit: BoxFit.contain),
+                  child: Image.memory(document.bytes, fit: BoxFit.contain),
                 ),
         ),
       ),
@@ -529,7 +545,9 @@ class ContratoDetallePage extends ConsumerWidget {
             _historyItem(
               'Documentación',
               contract.documentos.isEmpty
-                  ? 'Sin contrato firmado adjunto'
+                  ? (AppEnv.demoMode
+                      ? 'Contrato y pagar? de ejemplo disponibles'
+                      : 'Sin contrato firmado adjunto')
                   : '${contract.documentos.length} archivo(s) adjunto(s)',
             ),
           ],

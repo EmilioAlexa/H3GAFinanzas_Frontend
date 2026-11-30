@@ -9,7 +9,7 @@ void main() {
     RequestOptions? captured;
     dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
       captured = r;
-      h.resolve(Response(requestOptions: r, data: []));
+      h.resolve(Response(requestOptions: r, data: <dynamic>[]));
     }));
     await FinanzasApi(dio).saveConfiguration('contract', [
       {'concepto_id': 4, 'valor': '12.5'},
@@ -32,7 +32,7 @@ void main() {
     final result = await FinanzasApi(dio).generatePayroll('cut', 9, 'Aprobado');
     expect(result['id'], 'payroll');
     expect(captured!.path, '/finanzas/cortes/cut/prenomina/generar');
-    expect(captured!.data['estado_id'], 9);
+    expect((captured!.data as Map<String, dynamic>)['estado_id'], 9);
   });
 
   test('pagination preserves authorized filters and collects every page',

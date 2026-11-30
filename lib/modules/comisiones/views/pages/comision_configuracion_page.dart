@@ -547,11 +547,24 @@ class _ComisionConfiguracionPageState
     final dispersed = payment.snapshot.isNotEmpty &&
         payment.snapshot.every((item) => item.status == 'Dispersada');
     return await showDialog<bool>(
-          context: this.context,
+          context: context,
           builder: (context) => AppDialog(
             title: title,
             description: 'Revisa el impacto antes de confirmar.',
             maxWidth: 720,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: destructive
+                    ? FilledButton.styleFrom(backgroundColor: AppTheme.danger)
+                    : null,
+                child: Text(destructive ? 'Quitar' : 'Confirmar cambio'),
+              ),
+            ],
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -568,19 +581,6 @@ class _ComisionConfiguracionPageState
                 _comparisonTable(before, after, payment.paymentAmount),
               ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                style: destructive
-                    ? FilledButton.styleFrom(backgroundColor: AppTheme.danger)
-                    : null,
-                child: Text(destructive ? 'Quitar' : 'Confirmar cambio'),
-              ),
-            ],
           ),
         ) ??
         false;

@@ -46,12 +46,13 @@ class _PrenominaPreparacionPageState
       final preview = await api
           .detail('/finanzas/cortes/${widget.cutId}/prenomina/preparacion');
       final states = await api.list('/finanzas/catalogos/estados-prenomina');
-      if (mounted)
+      if (mounted) {
         setState(() {
           _preview = preview;
           _states = states;
           _selectedState = '';
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _loadError = e.toString());
     }
@@ -68,13 +69,15 @@ class _PrenominaPreparacionPageState
 
   @override
   Widget build(BuildContext context) {
-    if (!AppEnv.demoMode && _loadError != null)
+    if (!AppEnv.demoMode && _loadError != null) {
       return AppStatePanel(
           icon: Icons.error_outline,
           title: 'No se pudo preparar',
           message: _loadError!);
-    if (!AppEnv.demoMode && _preview == null)
+    }
+    if (!AppEnv.demoMode && _preview == null) {
       return const Center(child: CircularProgressIndicator());
+    }
     final rawCut = apiMap(_preview?['corte']);
     final cutMatches = AppEnv.demoMode
         ? PrenominaDemoFixtures.cuts.where((cut) => cut.id == widget.cutId)
@@ -342,8 +345,9 @@ class _PrenominaPreparacionPageState
     try {
       if (!AppEnv.demoMode) {
         final stateId = int.tryParse(_selectedState);
-        if (stateId == null)
+        if (stateId == null) {
           throw StateError('Selecciona un estado del catalogo.');
+        }
         await ref
             .read(finanzasApiProvider)
             .generatePayroll(widget.cutId, stateId, _observations.text);
@@ -358,9 +362,10 @@ class _PrenominaPreparacionPageState
         const SnackBar(content: Text('Prenómina generada.')),
       );
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
     } finally {
       if (mounted) setState(() => _generating = false);
     }

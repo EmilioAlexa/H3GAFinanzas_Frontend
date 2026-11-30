@@ -7,6 +7,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/demo/demo_evidence_assets.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/platform/file_platform_factory.dart';
 import '../../../../core/responsive/responsive.dart';
@@ -182,7 +183,9 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   ) {
     final download = evidence != null && !evidence.demoOnly
         ? ref.watch(evidenceBytesProvider(evidence.id))
-        : null;
+        : evidence?.previewAsset != null && evidence?.previewBytes == null
+            ? ref.watch(demoEvidenceAssetProvider(evidence!.previewAsset!))
+            : null;
     final bytes = download?.valueOrNull ?? evidence?.previewBytes;
     final isImage = evidence?.mimeType.startsWith('image/') ?? false;
     return Container(
@@ -260,9 +263,19 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
                           message: ApiErrorModel.fromObject(download!.error!)
                               .message,
                           action: TextButton(
-                              onPressed: () => ref.invalidate(
-                                  evidenceBytesProvider(evidence!.id)),
-                              child: const Text('Reintentar')))
+                              onPressed: () {
+                              if (evidence!.demoOnly &&
+                                  evidence.previewAsset != null) {
+                                ref.invalidate(
+                                  demoEvidenceAssetProvider(
+                                      evidence.previewAsset!),
+                                );
+                              } else {
+                                ref.invalidate(
+                                    evidenceBytesProvider(evidence.id));
+                              }
+                            },
+                            child: const Text('Reintentar')))
                       : bytes != null && isImage
                           ? Center(
                               child: InteractiveViewer(

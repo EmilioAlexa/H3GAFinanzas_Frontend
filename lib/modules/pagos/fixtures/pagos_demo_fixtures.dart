@@ -1,6 +1,7 @@
 import 'package:decimal/decimal.dart';
 
 import '../../../core/demo/demo_dataset.dart';
+import '../../../core/demo/demo_evidence_assets.dart';
 import '../../../core/demo/demo_metric.dart';
 import '../../../core/demo/demo_record.dart';
 import '../models/evidencia_pago_model.dart';
@@ -58,9 +59,10 @@ abstract final class PagosDemoFixtures {
       evidencias: [
         EvidenciaPagoModel(
           id: 'demo-evidence-1',
-          name: 'comprobante_mayo.pdf',
+          name: 'comprobante_ejemplo.pdf',
+          previewAsset: DemoEvidenceAssets.pdf,
           mimeType: 'application/pdf',
-          sizeBytes: 245760,
+          sizeBytes: 4284071,
           uploadedAt: DateTime(2025, 5, 2),
           tipoCompatibleConMetodo: true,
         )
@@ -92,9 +94,10 @@ abstract final class PagosDemoFixtures {
       evidencias: [
         EvidenciaPagoModel(
           id: 'demo-evidence-2',
-          name: 'deposito_mensual.jpg',
-          mimeType: 'image/jpeg',
-          sizeBytes: 186000,
+          name: 'comprobante_ejemplo.pdf',
+          previewAsset: DemoEvidenceAssets.pdf,
+          mimeType: 'application/pdf',
+          sizeBytes: 4284071,
           uploadedAt: DateTime(2025, 5, 3),
           tipoCompatibleConMetodo: true,
         ),
@@ -146,9 +149,10 @@ abstract final class PagosDemoFixtures {
       evidencias: [
         EvidenciaPagoModel(
           id: 'demo-evidence-4',
-          name: 'transferencia_retroactiva.pdf',
+          name: 'comprobante_ejemplo.pdf',
+          previewAsset: DemoEvidenceAssets.pdf,
           mimeType: 'application/pdf',
-          sizeBytes: 312000,
+          sizeBytes: 4284071,
           uploadedAt: DateTime(2025, 5, 6),
           tipoCompatibleConMetodo: true,
         ),

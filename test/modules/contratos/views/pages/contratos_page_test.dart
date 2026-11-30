@@ -7,6 +7,7 @@ import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
 import 'package:h3ga_finanzas/modules/contratos/contratos.dart';
+import 'package:h3ga_finanzas/modules/contratos/controllers/contrato_options_controller.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 Future<void> main() async {
@@ -75,7 +76,8 @@ Future<void> main() async {
     tester.view.resetDevicePixelRatio();
   });
 
-  testWidgets('contract detail contains only contract DTO data',
+  testWidgets(
+      'contract detail displays contract data and sections without compact overflow',
       (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
@@ -102,13 +104,15 @@ Future<void> main() async {
     expect(find.text('Información del contrato'), findsOneWidget);
     expect(find.text('Elena Robles Vargas'), findsOneWidget);
     expect(find.text('Cantidad de pagos'), findsOneWidget);
-    expect(find.text('Resumen económico'), findsNothing);
+    expect(find.text('Resumen económico'), findsOneWidget);
+    expect(find.text('Documentos y actividad'), findsOneWidget);
     expect(tester.takeException(), isNull);
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
 
-  testWidgets('new contract form uses DTO fields and has no monetary inputs',
+  testWidgets(
+      'new contract form shows an automatic folio and modality-dependent inputs',
       (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
@@ -118,6 +122,16 @@ Future<void> main() async {
           authControllerProvider.overrideWith(
             (ref) => _ContratosAuthController(),
           ),
+          contratoOptionsProvider(UserRole.administrador)
+              .overrideWith((ref) async => (
+                    clients: [(id: 'client', name: 'Cliente de prueba')],
+                    advisors: [(id: 'advisor', name: 'Asesor de prueba')],
+                    services: ContratosDemoFixtures.services,
+                    states: [(id: 1, name: 'Activo')],
+                    saleTypes: <({int id, String name})>[],
+                    advisorMessage: null,
+                    documentsReady: false,
+                  )),
           contratosRepositoryProvider.overrideWith(
             (ref) => ContratosRepository(demoMode: true),
           ),
@@ -131,10 +145,29 @@ Future<void> main() async {
     await tester.pumpAndSettle();
 
     expect(find.text('Crear contrato'), findsNWidgets(2));
-    expect(find.text('Folio'), findsOneWidget);
-    expect(find.text('Cliente'), findsOneWidget);
-    expect(find.text('Servicio'), findsOneWidget);
-    expect(find.text('Monto mensual'), findsNothing);
+    expect(find.text('Folio preliminar'), findsOneWidget);
+    final folio = tester.widget<TextField>(find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.labelText == 'Folio preliminar',
+    ));
+    expect(folio.readOnly, isTrue);
+    expect(
+        find.byWidgetPredicate((widget) =>
+            widget is DropdownButtonFormField<String> &&
+            widget.decoration.labelText == 'Cliente'),
+        findsOneWidget);
+    expect(
+        find.byWidgetPredicate((widget) =>
+            widget is DropdownButtonFormField<int> &&
+            widget.decoration.labelText == 'Tipo de servicio'),
+        findsOneWidget);
+    final monthlyAmount = tester.widget<TextField>(find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.labelText == 'Monto mensual',
+    ));
+    expect(monthlyAmount.enabled, isFalse);
     expect(tester.takeException(), isNull);
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();

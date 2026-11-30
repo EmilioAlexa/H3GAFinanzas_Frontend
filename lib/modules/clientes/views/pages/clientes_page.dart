@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,9 +19,11 @@ import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../../contratos/fixtures/contratos_demo_fixtures.dart';
 import '../../../pagos/fixtures/pagos_demo_fixtures.dart';
+import '../../../usuarios/models/usuario_model.dart';
 import '../../../usuarios/repositories/usuarios_repository.dart';
 import '../../controllers/clientes_controller.dart';
 import '../../models/cliente_model.dart';
+import '../../repositories/clientes_repository.dart';
 
 class ClientesPage extends ConsumerStatefulWidget {
   const ClientesPage({super.key});
@@ -42,6 +45,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
   String _serviceFilter = 'Todos los servicios';
   int _page = 1;
   bool? _filtersExpanded;
+  List<String> _availableServices = const [];
 
   @override
   void dispose() {
@@ -102,6 +106,16 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
       LayoutBuilder(
         builder: (context, constraints) {
           final widthClass = Responsive.of(context);
+          _availableServices = clients
+              .expand((client) => client.servicios)
+              .toSet()
+              .toList()
+            ..sort();
+          if (!AppEnv.demoMode &&
+              _serviceFilter != 'Todos los servicios' &&
+              !_availableServices.contains(_serviceFilter)) {
+            _serviceFilter = 'Todos los servicios';
+          }
           final filtered = _filter(clients);
           final hasFilters = _query.trim().isNotEmpty ||
               _statusFilter != 'Todos los estados' ||
@@ -131,7 +145,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                   title: 'Clientes',
                   description: 'Información compartida desde H3GA Ruta.',
                   actions: [
-                    if (AppEnv.demoMode)
+                    if (_canRegister(role))
                       FilledButton.icon(
                         onPressed: () => _showClientDialog(
                           context,
@@ -171,11 +185,10 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                   '${client.correoElectronico ?? ''}'
               .toLowerCase()
               .contains(query);
-      final metadata = client.demoMetadata;
       final matchesStatus = _statusFilter == 'Todos los estados' ||
-          metadata?.status == _statusFilter;
+          _clientStatus(client) == _statusFilter;
       final matchesService = _serviceFilter == 'Todos los servicios' ||
-          metadata?.service == _serviceFilter;
+          _clientServices(client).contains(_serviceFilter);
       return matchesQuery && matchesStatus && matchesService;
     }).toList();
   }
@@ -258,7 +271,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                     flex: 2,
                     showOnMedium: false,
                     value: (client) => Text(
-                      client.demoMetadata?.advisorName ?? '—',
+                      _clientAdvisor(client) ?? '—',
                     ),
                   ),
                   AppDataColumn<ClienteModel>(
@@ -266,7 +279,9 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                     flex: 2,
                     showOnMedium: false,
                     value: (client) => Text(
-                      client.demoMetadata?.service ?? '—',
+                      _clientServices(client).isEmpty
+                          ? '—'
+                          : _clientServices(client).join(', '),
                     ),
                   ),
                   AppDataColumn<ClienteModel>(
@@ -358,14 +373,16 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
   Widget _statusDropdown() => AppFilterDropdown<String>(
         value: _statusFilter,
         label: 'Estado',
-        items: const [
-          DropdownMenuItem(
+        items: [
+          const DropdownMenuItem(
             value: 'Todos los estados',
             child: Text('Todos los estados'),
           ),
-          DropdownMenuItem(value: 'Activo', child: Text('Activo')),
-          DropdownMenuItem(value: 'Seguimiento', child: Text('Seguimiento')),
-          DropdownMenuItem(value: 'Pausado', child: Text('Pausado')),
+          const DropdownMenuItem(value: 'Activo', child: Text('Activo')),
+          if (AppEnv.demoMode)
+            const DropdownMenuItem(
+                value: 'Seguimiento', child: Text('Seguimiento')),
+          const DropdownMenuItem(value: 'Pausado', child: Text('Pausado')),
         ],
         onChanged: (value) => setState(() {
           _statusFilter = value ?? 'Todos los estados';
@@ -376,18 +393,24 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
   Widget _serviceDropdown() => AppFilterDropdown<String>(
         value: _serviceFilter,
         label: 'Servicio',
-        items: const [
-          DropdownMenuItem(
+        items: [
+          const DropdownMenuItem(
             value: 'Todos los servicios',
             child: Text('Todos los servicios'),
           ),
-          DropdownMenuItem(value: 'Modalidad 10', child: Text('Modalidad 10')),
-          DropdownMenuItem(value: 'Modalidad 40', child: Text('Modalidad 40')),
-          DropdownMenuItem(value: 'APD', child: Text('APD')),
-          DropdownMenuItem(
-            value: 'M40 Retroactiva',
-            child: Text('M40 Retroactiva'),
-          ),
+          if (AppEnv.demoMode) ...const [
+            DropdownMenuItem(
+                value: 'Modalidad 10', child: Text('Modalidad 10')),
+            DropdownMenuItem(
+                value: 'Modalidad 40', child: Text('Modalidad 40')),
+            DropdownMenuItem(value: 'APD', child: Text('APD')),
+            DropdownMenuItem(
+              value: 'M40 Retroactiva',
+              child: Text('M40 Retroactiva'),
+            ),
+          ] else
+            for (final service in _availableServices)
+              DropdownMenuItem(value: service, child: Text(service)),
         ],
         onChanged: (value) => setState(() {
           _serviceFilter = value ?? 'Todos los servicios';
@@ -466,10 +489,12 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
               _detailLine('Teléfono', client.telefono!),
             if (client.correoElectronico != null)
               _detailLine('Correo', client.correoElectronico!),
-            if (client.demoMetadata?.advisorName case final advisor?)
-              _detailLine('Asesor', advisor),
-            if (client.demoMetadata?.service case final service?)
-              _detailLine('Servicio', service),
+            _detailLine('Asesor', _clientAdvisor(client) ?? '—'),
+            _detailLine(
+                'Servicio',
+                _clientServices(client).isEmpty
+                    ? '—'
+                    : _clientServices(client).join(', ')),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
@@ -493,9 +518,25 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
         ),
       );
 
+  bool _canRegister(UserRole role) => const {
+        UserRole.asesor,
+        UserRole.administrador,
+        UserRole.administradorFinanciero,
+      }.contains(role);
+
+  String? _clientAdvisor(ClienteModel client) =>
+      AppEnv.demoMode ? client.demoMetadata?.advisorName : client.asesorNombre;
+
+  String? _clientStatus(ClienteModel client) =>
+      AppEnv.demoMode ? client.demoMetadata?.status : client.estadoOperativo;
+
+  List<String> _clientServices(ClienteModel client) => AppEnv.demoMode
+      ? [if (client.demoMetadata?.service case final service?) service]
+      : client.servicios;
+
   Widget _statusBadge(ClienteModel client) {
-    final status = client.demoMetadata?.status;
-    if (status == null) return const SizedBox.shrink();
+    final status = _clientStatus(client);
+    if (status == null) return const Text('—');
     final tone = switch (status) {
       'Activo' => AppBadgeTone.success,
       'Pausado' => AppBadgeTone.danger,
@@ -514,9 +555,32 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
         onSelected: (action) async {
           switch (action) {
             case _ClientAction.view:
+              if (!AppEnv.demoMode) {
+                context.go('/clientes/${client.id}');
+                return;
+              }
               await _showClientDialog(context, role,
                   client: client, mode: _ClientDialogMode.view);
             case _ClientAction.edit:
+              if (!AppEnv.demoMode) {
+                try {
+                  final detail = await ref
+                      .read(clientesRepositoryProvider)
+                      .findOne(client.id);
+                  if (!context.mounted) return;
+                  await _showClientDialog(context, role,
+                      client: detail,
+                      advisorLabel: _clientAdvisor(client),
+                      mode: _ClientDialogMode.edit);
+                } catch (_) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text(
+                        'No se pudo cargar el cliente. Inténtalo de nuevo.'),
+                  ));
+                }
+                return;
+              }
               await _showClientDialog(context, role,
                   client: client, mode: _ClientDialogMode.edit);
             case _ClientAction.toggleStatus:
@@ -530,17 +594,19 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
             value: _ClientAction.view,
             child: Text('Ver cliente'),
           ),
-          const PopupMenuItem(
-            value: _ClientAction.edit,
-            child: Text('Editar cliente'),
-          ),
-          PopupMenuItem(
-            value: _ClientAction.toggleStatus,
-            child: Text(client.demoMetadata?.status == 'Pausado'
-                ? 'Activar cliente'
-                : 'Pausar cliente'),
-          ),
-          if (_canDeleteClient(role, client))
+          if (role == UserRole.administrador || role == UserRole.asesor)
+            const PopupMenuItem(
+              value: _ClientAction.edit,
+              child: Text('Editar cliente'),
+            ),
+          if (AppEnv.demoMode)
+            PopupMenuItem(
+              value: _ClientAction.toggleStatus,
+              child: Text(client.demoMetadata?.status == 'Pausado'
+                  ? 'Activar cliente'
+                  : 'Pausar cliente'),
+            ),
+          if (AppEnv.demoMode && _canDeleteClient(role, client))
             const PopupMenuItem(
               value: _ClientAction.delete,
               child: Text('Eliminar cliente'),
@@ -650,12 +716,18 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
     BuildContext context,
     UserRole role, {
     ClienteModel? client,
+    String? advisorLabel,
     required _ClientDialogMode mode,
   }) async {
+    if (mode == _ClientDialogMode.create && !_canRegister(role)) return;
+    final realCreate = !AppEnv.demoMode && mode == _ClientDialogMode.create;
+    final realEdit = !AppEnv.demoMode && mode == _ClientDialogMode.edit;
+    final session = ref.read(authControllerProvider).valueOrNull;
     final canEdit = client == null ||
         role == UserRole.administrador ||
         (role == UserRole.asesor &&
-            (client.demoMetadata?.assignedToCurrentAdvisor ?? false));
+            (!AppEnv.demoMode ||
+                (client.demoMetadata?.assignedToCurrentAdvisor ?? false)));
     if (mode == _ClientDialogMode.edit && !canEdit) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -671,18 +743,24 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
     var correo = client?.correoElectronico ?? '';
     var curp = client?.curp ?? '';
     var rfc = client?.rfc ?? '';
-    var ingreso = _dateInput(client?.fechaIngreso);
+    var ingreso =
+        _dateInput(realCreate ? DateTime.now() : client?.fechaIngreso);
     var nacimiento = _dateInput(client?.fechaNacimiento);
     var direccion = client?.direccion ?? '';
     var referido = client?.referidoPor ?? '';
     var observaciones = client?.observaciones ?? '';
     final ingresoController = TextEditingController(text: ingreso);
     final nacimientoController = TextEditingController(text: nacimiento);
-    final advisors = UsuariosRepository()
-        .listDemo()
-        .where((user) => user.rolId == 'demo-role-asesor' && user.activo)
-        .toList();
-    var advisorId = client?.asesorId ??
+    final List<UsuarioModel> advisors = AppEnv.demoMode
+        ? UsuariosRepository()
+            .listDemo()
+            .where((user) => user.rolId == 'demo-role-asesor' && user.activo)
+            .toList()
+        : const [];
+    var advisorId = (realCreate
+            ? (role == UserRole.asesor ? session?.id : null)
+            : client?.asesorId ??
+                (realEdit && role == UserRole.asesor ? session?.id : null)) ??
         advisors
             .where((user) =>
                 user.nombreCompleto == client?.demoMetadata?.advisorName)
@@ -699,204 +777,297 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
       _ClientDialogMode.edit => 'Editar cliente',
       _ClientDialogMode.view => 'Datos del cliente',
     };
+    var saving = false;
+    String? saveError;
     try {
       await showDialog<void>(
         context: context,
-        builder: (dialogContext) => AppDialog(
-          title: title,
-          description: client?.nombreCompleto,
-          maxWidth: 760,
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(readOnly ? 'Cerrar' : 'Cancelar'),
-            ),
-            if (!readOnly)
-              FilledButton.icon(
-                onPressed: () async {
-                  if (!formKey.currentState!.validate()) return;
-                  formKey.currentState!.save();
-                  final controller = ref.read(
-                    clientesControllerProvider(role).notifier,
-                  );
-                  final updatedClient = client == null
-                      ? null
-                      : ClienteModel(
-                          id: client.id,
-                          nombre: nombre,
-                          apellidoPaterno: apellidoPaterno,
-                          apellidoMaterno: _nullable(apellidoMaterno),
-                          telefono: _nullable(telefono),
-                          correoElectronico: _nullable(correo),
-                          curp: _nullable(curp),
-                          rfc: _nullable(rfc),
-                          asesorId: advisorId,
-                          fechaIngreso: _parseDate(ingreso),
-                          fechaNacimiento: _parseDate(nacimiento),
-                          direccion: _nullable(direccion),
-                          referidoPor: _nullable(referido),
-                          observaciones: _nullable(observaciones),
-                          demoMetadata: (
-                            status: client.demoMetadata?.status ?? 'Activo',
-                            advisorName: advisorName(),
-                            service: client.demoMetadata?.service,
-                            assignedToCurrentAdvisor:
-                                client.demoMetadata?.assignedToCurrentAdvisor ??
-                                    false,
-                          ),
-                        );
-                  Navigator.pop(dialogContext);
-                  await waitForDialogDismissal();
-                  if (!mounted) return;
-                  if (updatedClient == null) {
-                    controller.createDemo(
-                      nombre: nombre,
-                      apellidoPaterno: apellidoPaterno,
-                      apellidoMaterno: _nullable(apellidoMaterno),
-                      telefono: _nullable(telefono),
-                      correoElectronico: _nullable(correo),
-                      curp: _nullable(curp),
-                      rfc: _nullable(rfc),
-                      asesorId: advisorId,
-                      asesorNombre: advisorName(),
-                      fechaIngreso: _parseDate(ingreso),
-                      fechaNacimiento: _parseDate(nacimiento),
-                    );
-                  } else {
-                    controller.updateDemo(updatedClient);
-                  }
-                },
-                icon: const Icon(Icons.save_outlined),
-                label: const Text('Guardar'),
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AppDialog(
+            title: title,
+            description: saveError ?? client?.nombreCompleto,
+            maxWidth: 760,
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                child: Text(readOnly ? 'Cerrar' : 'Cancelar'),
               ),
-          ],
-          child: Form(
-            key: formKey,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth > 520
-                    ? (constraints.maxWidth - AppTheme.space3) / 2
-                    : constraints.maxWidth;
-                Widget field(
-                  String label,
-                  String value,
-                  ValueChanged<String> onSaved, {
-                  TextInputType? keyboardType,
-                  int maxLines = 1,
-                  String? Function(String?)? validator,
-                  bool enabled = true,
-                }) =>
-                    SizedBox(
-                      width: width,
-                      child: TextFormField(
-                        initialValue: value,
-                        enabled: enabled && !readOnly,
-                        keyboardType: keyboardType,
-                        maxLines: maxLines,
-                        decoration: InputDecoration(labelText: label),
-                        validator: validator,
-                        onSaved: (value) => onSaved(value?.trim() ?? ''),
-                      ),
-                    );
-                Widget dateField(
-                  String label,
-                  TextEditingController controller,
-                  ValueChanged<String> onSaved,
-                ) =>
-                    SizedBox(
-                      width: width,
-                      child: TextFormField(
-                        controller: controller,
-                        readOnly: true,
-                        enabled: !readOnly,
-                        decoration: InputDecoration(
-                          labelText: label,
-                          suffixIcon: const Icon(Icons.calendar_today_outlined),
-                        ),
-                        validator: _required,
-                        onTap: readOnly
-                            ? null
-                            : () async {
-                                final initial = _parseDate(controller.text) ??
-                                    DateTime.now();
-                                final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: initial,
-                                  firstDate: DateTime(1900),
-                                  lastDate: DateTime.now(),
-                                );
-                                if (picked != null) {
-                                  controller.text = _date(picked);
+              if (!readOnly)
+                FilledButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) return;
+                          formKey.currentState!.save();
+                          final controller = ref.read(
+                            clientesControllerProvider(role).notifier,
+                          );
+                          if (realCreate || realEdit) {
+                            setDialogState(() {
+                              saving = true;
+                              saveError = null;
+                            });
+                            try {
+                              final input = ClienteModel(
+                                id: client?.id ?? '',
+                                nombre: nombre,
+                                apellidoPaterno: apellidoPaterno,
+                                apellidoMaterno: _nullable(apellidoMaterno),
+                                telefono: _nullable(telefono),
+                                correoElectronico: _nullable(correo),
+                                curp: _nullable(curp)?.toUpperCase(),
+                                rfc: _nullable(rfc)?.toUpperCase(),
+                                fechaNacimiento: _parseDate(nacimiento),
+                                direccion: _nullable(direccion),
+                                referidoPor: _nullable(referido),
+                                observaciones: _nullable(observaciones),
+                              );
+                              final repository =
+                                  ref.read(clientesRepositoryProvider);
+                              if (realEdit) {
+                                await repository.update(input,
+                                    includeOptionalFields: true);
+                                if (mounted) {
+                                  ref.invalidate(clienteDetalleProvider(
+                                      (id: input.id, role: role)));
                                 }
-                              },
-                        onSaved: (value) => onSaved(value?.trim() ?? ''),
+                              } else {
+                                await repository.create(input);
+                              }
+                            } catch (error) {
+                              if (!dialogContext.mounted) return;
+                              final data = error is DioException
+                                  ? error.response?.data
+                                  : null;
+                              final message =
+                                  data is Map ? data['message'] : null;
+                              setDialogState(() {
+                                saving = false;
+                                saveError = message is List
+                                    ? message.join('\n')
+                                    : message is String
+                                        ? message
+                                        : 'No se pudo guardar el cliente. Inténtalo de nuevo.';
+                              });
+                              return;
+                            }
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                            await waitForDialogDismissal();
+                            if (mounted) await controller.load();
+                            return;
+                          }
+                          final updatedClient = client == null
+                              ? null
+                              : ClienteModel(
+                                  id: client.id,
+                                  nombre: nombre,
+                                  apellidoPaterno: apellidoPaterno,
+                                  apellidoMaterno: _nullable(apellidoMaterno),
+                                  telefono: _nullable(telefono),
+                                  correoElectronico: _nullable(correo),
+                                  curp: _nullable(curp),
+                                  rfc: _nullable(rfc),
+                                  asesorId: advisorId,
+                                  fechaIngreso: _parseDate(ingreso),
+                                  fechaNacimiento: _parseDate(nacimiento),
+                                  direccion: _nullable(direccion),
+                                  referidoPor: _nullable(referido),
+                                  observaciones: _nullable(observaciones),
+                                  demoMetadata: (
+                                    status:
+                                        client.demoMetadata?.status ?? 'Activo',
+                                    advisorName: advisorName(),
+                                    service: client.demoMetadata?.service,
+                                    assignedToCurrentAdvisor: client
+                                            .demoMetadata
+                                            ?.assignedToCurrentAdvisor ??
+                                        false,
+                                  ),
+                                );
+                          Navigator.pop(dialogContext);
+                          await waitForDialogDismissal();
+                          if (!mounted) return;
+                          if (updatedClient == null) {
+                            controller.createDemo(
+                              nombre: nombre,
+                              apellidoPaterno: apellidoPaterno,
+                              apellidoMaterno: _nullable(apellidoMaterno),
+                              telefono: _nullable(telefono),
+                              correoElectronico: _nullable(correo),
+                              curp: _nullable(curp),
+                              rfc: _nullable(rfc),
+                              asesorId: advisorId,
+                              asesorNombre: advisorName(),
+                              fechaIngreso: _parseDate(ingreso),
+                              fechaNacimiento: _parseDate(nacimiento),
+                            );
+                          } else {
+                            controller.updateDemo(updatedClient);
+                          }
+                        },
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Guardar'),
+                ),
+            ],
+            child: Form(
+              key: formKey,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth > 520
+                      ? (constraints.maxWidth - AppTheme.space3) / 2
+                      : constraints.maxWidth;
+                  Widget field(
+                    String label,
+                    String value,
+                    ValueChanged<String> onSaved, {
+                    TextInputType? keyboardType,
+                    int maxLines = 1,
+                    String? Function(String?)? validator,
+                    bool enabled = true,
+                  }) =>
+                      SizedBox(
+                        width: width,
+                        child: TextFormField(
+                          initialValue: value,
+                          enabled: enabled && !readOnly,
+                          keyboardType: keyboardType,
+                          maxLines: maxLines,
+                          decoration: InputDecoration(labelText: label),
+                          validator: validator,
+                          onSaved: (value) => onSaved(value?.trim() ?? ''),
+                        ),
+                      );
+                  Widget dateField(
+                    String label,
+                    TextEditingController controller,
+                    ValueChanged<String> onSaved, {
+                    bool enabled = true,
+                  }) =>
+                      SizedBox(
+                        width: width,
+                        child: TextFormField(
+                          controller: controller,
+                          readOnly: true,
+                          enabled: !readOnly && enabled,
+                          decoration: InputDecoration(
+                            labelText: label,
+                            suffixIcon:
+                                const Icon(Icons.calendar_today_outlined),
+                          ),
+                          validator: enabled ? _required : null,
+                          onTap: readOnly
+                              ? null
+                              : () async {
+                                  final initial = _parseDate(controller.text) ??
+                                      DateTime.now();
+                                  final picked = await showDatePicker(
+                                    context: context,
+                                    initialDate: initial,
+                                    firstDate: DateTime(1900),
+                                    lastDate: DateTime.now(),
+                                  );
+                                  if (picked != null) {
+                                    controller.text = _date(picked);
+                                  }
+                                },
+                          onSaved: (value) => onSaved(value?.trim() ?? ''),
+                        ),
+                      );
+                  final advisorItems = advisors
+                      .map(
+                        (user) => DropdownMenuItem<String>(
+                          value: user.id,
+                          child: Text(user.nombreCompleto),
+                        ),
+                      )
+                      .toList();
+                  return Wrap(
+                    spacing: AppTheme.space3,
+                    runSpacing: AppTheme.space3,
+                    children: [
+                      field('Nombre *', nombre, (value) => nombre = value,
+                          validator: _required),
+                      field('Apellido paterno *', apellidoPaterno,
+                          (value) => apellidoPaterno = value,
+                          validator: _required),
+                      field('Apellido materno *', apellidoMaterno,
+                          (value) => apellidoMaterno = value,
+                          validator: _required),
+                      field('Teléfono *', telefono, (value) => telefono = value,
+                          keyboardType: TextInputType.phone,
+                          validator: _required),
+                      field('Correo electrónico', correo,
+                          (value) => correo = value,
+                          keyboardType: TextInputType.emailAddress,
+                          validator: _emailValidator),
+                      field('CURP *', curp, (value) => curp = value,
+                          validator: _required),
+                      field('RFC *', rfc, (value) => rfc = value,
+                          validator: _required),
+                      dateField('Fecha de ingreso *', ingresoController,
+                          (value) => ingreso = value,
+                          enabled: AppEnv.demoMode),
+                      dateField('Fecha de nacimiento *', nacimientoController,
+                          (value) => nacimiento = value),
+                      SizedBox(
+                        width: width,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: advisorId,
+                          isExpanded: true,
+                          decoration:
+                              const InputDecoration(labelText: 'Asesor *'),
+                          hint: !AppEnv.demoMode && advisorId == null
+                              ? const Text('No asignado')
+                              : null,
+                          items: !AppEnv.demoMode
+                              ? [
+                                  if (advisorId != null)
+                                    DropdownMenuItem(
+                                        value: advisorId,
+                                        child: Text(realEdit
+                                            ? (client?.asesorNombre ??
+                                                advisorLabel ??
+                                                (role == UserRole.asesor
+                                                    ? session?.name
+                                                    : null) ??
+                                                '—')
+                                            : session?.name ?? '—'))
+                                ]
+                              : advisorItems,
+                          onChanged: readOnly || !AppEnv.demoMode
+                              ? null
+                              : (value) => advisorId = value,
+                          validator: (value) => !AppEnv.demoMode
+                              ? null
+                              : value == null
+                                  ? 'Selecciona un asesor'
+                                  : null,
+                        ),
                       ),
-                    );
-                final advisorItems = advisors
-                    .map(
-                      (user) => DropdownMenuItem<String>(
-                        value: user.id,
-                        child: Text(user.nombreCompleto),
+                      field(
+                          'Dirección', direccion, (value) => direccion = value,
+                          maxLines: 2),
+                      field('Referido por', referido,
+                          (value) => referido = value),
+                      field(
+                        'Estatus',
+                        AppEnv.demoMode
+                            ? client?.demoMetadata?.status ?? 'Activo'
+                            : realCreate
+                                ? 'Activo'
+                                : client?.estadoOperativo ?? '—',
+                        (_) {},
+                        enabled: false,
                       ),
-                    )
-                    .toList();
-                return Wrap(
-                  spacing: AppTheme.space3,
-                  runSpacing: AppTheme.space3,
-                  children: [
-                    field('Nombre *', nombre, (value) => nombre = value,
-                        validator: _required),
-                    field('Apellido paterno *', apellidoPaterno,
-                        (value) => apellidoPaterno = value,
-                        validator: _required),
-                    field('Apellido materno *', apellidoMaterno,
-                        (value) => apellidoMaterno = value,
-                        validator: _required),
-                    field('Teléfono *', telefono, (value) => telefono = value,
-                        keyboardType: TextInputType.phone,
-                        validator: _required),
-                    field(
-                        'Correo electrónico', correo, (value) => correo = value,
-                        keyboardType: TextInputType.emailAddress,
-                        validator: _emailValidator),
-                    field('CURP *', curp, (value) => curp = value,
-                        validator: _required),
-                    field('RFC *', rfc, (value) => rfc = value,
-                        validator: _required),
-                    dateField('Fecha de ingreso *', ingresoController,
-                        (value) => ingreso = value),
-                    dateField('Fecha de nacimiento *', nacimientoController,
-                        (value) => nacimiento = value),
-                    SizedBox(
-                      width: width,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: advisorId,
-                        isExpanded: true,
-                        decoration:
-                            const InputDecoration(labelText: 'Asesor *'),
-                        items: advisorItems,
-                        onChanged:
-                            readOnly ? null : (value) => advisorId = value,
-                        validator: (value) =>
-                            value == null ? 'Selecciona un asesor' : null,
-                      ),
-                    ),
-                    field('Dirección', direccion, (value) => direccion = value,
-                        maxLines: 2),
-                    field(
-                        'Referido por', referido, (value) => referido = value),
-                    field(
-                      'Estatus',
-                      client?.demoMetadata?.status ?? 'Activo',
-                      (_) {},
-                      enabled: false,
-                    ),
-                    field('Observaciones', observaciones,
-                        (value) => observaciones = value,
-                        maxLines: 3),
-                  ],
-                );
-              },
+                      field('Observaciones', observaciones,
+                          (value) => observaciones = value,
+                          maxLines: 3),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
