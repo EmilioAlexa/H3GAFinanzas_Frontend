@@ -19,6 +19,21 @@ class ReportFiltersModel {
   final String paymentMethod;
   final bool applied;
 
+  // Only these fields affect the API query, independent of the draft/UI state.
+  Object get requestKey => (
+        from.year,
+        from.month,
+        from.day,
+        to.year,
+        to.month,
+        to.day,
+        granularity,
+        compare,
+        service,
+        saleType,
+        paymentMethod,
+      );
+
   ReportFiltersModel copyWith({
     DateTime? from,
     DateTime? to,

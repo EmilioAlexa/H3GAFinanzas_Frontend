@@ -7,6 +7,7 @@ import '../models/report_data_model.dart';
 import '../models/report_filters_model.dart';
 import '../models/report_type_model.dart';
 import '../repositories/reportes_repository.dart';
+
 final reportesRepositoryProvider = Provider<ReportesRepository>((ref) =>
     ReportesRepository(
         demoMode: AppEnv.demoMode, api: ref.watch(finanzasApiProvider)));
@@ -55,7 +56,9 @@ class ReportesController extends StateNotifier<ReportFiltersModel> {
 final reportDataProvider =
     FutureProvider.family<ReportDataModel, ReportType>((ref, type) {
   ref.watch(authControllerProvider);
-  final filters = ref.watch(appliedReportFiltersProvider);
+  ref.watch(
+      appliedReportFiltersProvider.select((filters) => filters.requestKey));
+  final filters = ref.read(appliedReportFiltersProvider);
   return ref.watch(reportesRepositoryProvider).load(type, filters);
 });
 final appliedReportFiltersProvider = StateProvider<ReportFiltersModel>(

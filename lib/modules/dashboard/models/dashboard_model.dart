@@ -33,6 +33,11 @@ typedef DashboardMetric = ({
 
 typedef DashboardChartPoint = ({String label, Decimal amount});
 
+DateTime? dashboardCivilDate(String label) {
+  final date = RegExp(r'^\d{4}-\d{2}-\d{2}(?=$|[T ])').firstMatch(label);
+  return date == null ? null : DateTime.tryParse('${date.group(0)!}T00:00:00Z');
+}
+
 typedef DashboardServiceBreakdown = ({
   String label,
   Decimal amount,
@@ -69,6 +74,7 @@ class DashboardModel {
     this.periodChange,
     this.periodLabel = '',
     this.weeklyIncome = const [],
+    this.weeklyStart,
     this.serviceBreakdown = const [],
     this.attentionCount = 0,
     this.attentionItems = const [],
@@ -84,6 +90,7 @@ class DashboardModel {
   final Decimal? periodChange;
   final String periodLabel;
   final List<DashboardChartPoint> weeklyIncome;
+  final DateTime? weeklyStart;
   final List<DashboardServiceBreakdown> serviceBreakdown;
   final int attentionCount;
   final List<DashboardTask> attentionItems;

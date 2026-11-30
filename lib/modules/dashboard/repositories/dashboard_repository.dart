@@ -86,9 +86,11 @@ class DashboardRepository {
             ? null
             : amount(indicators['variacion_periodo_porcentaje']),
         periodLabel: '${period['inicio_local']} | America/Cancun',
+        weeklyStart: dashboardCivilDate(apiText(period['inicio_local'])),
         weeklyIncome: [
           for (final r in rows(income['dias']))
-            (label: apiText(r['fecha']), amount: amount(r['monto']))
+            if (r['monto'] != null)
+              (label: apiText(r['fecha']), amount: amount(r['monto']))
         ],
         serviceBreakdown: [
           for (final r in rows(income['servicios']))

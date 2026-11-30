@@ -1,5 +1,4 @@
 import 'package:decimal/decimal.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +19,7 @@ import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../controllers/dashboard_controller.dart';
 import '../../models/dashboard_model.dart';
+import '../widgets/dashboard_weekly_chart.dart';
 
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
@@ -440,13 +440,7 @@ class DashboardPage extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: AppTheme.space3),
-            Semantics(
-              label: _chartDescription(model.weeklyIncome),
-              child: SizedBox(
-                height: 180,
-                child: BarChart(_incomeChartData(model.weeklyIncome)),
-              ),
-            ),
+            DashboardWeeklyChart(model: model),
             const Divider(height: AppTheme.space6),
             _serviceLegend(context, model.serviceBreakdown),
           ],
@@ -459,81 +453,19 @@ class DashboardPage extends ConsumerWidget {
           vertical: AppTheme.space2,
         ),
         decoration: BoxDecoration(
-          color: AppTheme.successBackground,
+          color: change < Decimal.zero
+              ? AppTheme.dangerBackground
+              : AppTheme.successBackground,
           borderRadius: BorderRadius.circular(AppTheme.radiusPill),
         ),
         child: Text(
-          '+${change.toString()}%',
-          style: const TextStyle(
-            color: AppTheme.success,
+          '${change > Decimal.zero ? '+' : ''}$change%',
+          style: TextStyle(
+            color: change < Decimal.zero ? AppTheme.danger : AppTheme.success,
             fontWeight: FontWeight.w600,
           ),
         ),
       );
-
-  BarChartData _incomeChartData(List<DashboardChartPoint> points) {
-    final maxValue =
-        points.map((point) => point.amount.toDouble()).fold<double>(
-                  0,
-                  (largest, value) => largest > value ? largest : value,
-                ) *
-            1.2;
-    return BarChartData(
-      maxY: maxValue,
-      minY: 0,
-      gridData: const FlGridData(show: false),
-      borderData: FlBorderData(show: false),
-      titlesData: FlTitlesData(
-        leftTitles: const AxisTitles(
-          sideTitles: SideTitles(showTitles: false),
-        ),
-        rightTitles: const AxisTitles(
-          sideTitles: SideTitles(showTitles: false),
-        ),
-        topTitles: const AxisTitles(
-          sideTitles: SideTitles(showTitles: false),
-        ),
-        bottomTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 24,
-            getTitlesWidget: (value, meta) {
-              final index = value.toInt();
-              if (index < 0 || index >= points.length) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: const EdgeInsets.only(top: AppTheme.space1),
-                child: Text(
-                  points[index].label,
-                  style: const TextStyle(color: AppTheme.muted, fontSize: 12),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-      barGroups: [
-        for (var index = 0; index < points.length; index++)
-          BarChartGroupData(
-            x: index,
-            barRods: [
-              BarChartRodData(
-                toY: points[index].amount.toDouble(),
-                color: index == 5 ? AppTheme.primary : AppTheme.secondaryTint,
-                width: 22,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(AppTheme.radiusSmall),
-                ),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-
-  String _chartDescription(List<DashboardChartPoint> points) =>
-      'Ingresos semanales: ${points.map((point) => '${point.label}, ${MoneyFormatter.format(point.amount)}').join('; ')}.';
 
   Widget _serviceLegend(
     BuildContext context,

@@ -10,6 +10,7 @@ class ReportRowModel {
     this.percentage,
     this.average,
     this.status,
+    this.hasAmount = true,
   });
 
   final String title;
@@ -20,4 +21,5 @@ class ReportRowModel {
   final Decimal? percentage;
   final Decimal? average;
   final String? status;
+  final bool hasAmount;
 }

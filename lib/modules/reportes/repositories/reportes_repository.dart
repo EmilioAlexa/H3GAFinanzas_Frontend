@@ -56,6 +56,7 @@ class ReportesRepository {
             subtitle: apiText(r['beneficiario'] ?? r['periodo']),
             service: r['servicio']?.toString(),
             amount: money(r['monto_comision'] ?? r['monto']),
+            hasAmount: apiText(r['monto_comision'] ?? r['monto']).isNotEmpty,
             count: (r['cantidad_pagos'] as num?)?.toInt(),
             percentage: r['porcentaje_del_total'] == null
                 ? null
@@ -66,16 +67,21 @@ class ReportesRepository {
       points: type == ReportType.ingresos
           ? [
               for (final r in rows)
-                ReportPointModel(
-                    label: apiText(r['periodo']), amount: money(r['monto']))
+                if (apiText(r['monto']).isNotEmpty &&
+                    apiText(r['periodo']).isNotEmpty)
+                  ReportPointModel(
+                      label: apiText(r['periodo']), amount: money(r['monto']))
             ]
           : [],
       serviceBreakdown: [
         for (final r in (body['por_servicio'] as List? ?? []).map(apiMap))
-          ReportRowModel(
-              title: apiText(r['servicio']),
-              amount: money(r['monto']),
-              percentage: money(r['porcentaje']))
+          if (apiText(r['monto']).isNotEmpty &&
+              apiText(r['servicio']).isNotEmpty)
+            ReportRowModel(
+                title: apiText(r['servicio']),
+                amount: money(r['monto']),
+                percentage:
+                    r['porcentaje'] == null ? null : money(r['porcentaje']))
       ],
     );
   }

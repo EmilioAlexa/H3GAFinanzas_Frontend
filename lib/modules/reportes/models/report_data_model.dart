@@ -10,6 +10,7 @@ class ReportDataModel {
     required this.total,
     required this.rows,
     this.points = const [],
+    this.comparisonPoints = const [],
     this.serverCalculated = false,
     this.personalTotal,
     this.variation,
@@ -24,6 +25,10 @@ class ReportDataModel {
   final Decimal total;
   final List<ReportRowModel> rows;
   final List<ReportPointModel> points;
+
+  /// Only complete, comparable historical buckets may populate this series.
+  /// The current API adapter supplies totals only and leaves this empty.
+  final List<ReportPointModel> comparisonPoints;
   final Decimal? comparisonTotal;
   final List<ReportRowModel> serviceBreakdown;
 }

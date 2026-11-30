@@ -42,6 +42,7 @@ void main() {
       expect(find.text('Pagos al IMSS'), findsNWidgets(2));
       expect(find.byType(LineChart), findsOneWidget);
       expect(find.byType(PieChart), findsOneWidget);
+      expect(find.byType(BarChart), findsNWidgets(5));
       expect(tester.takeException(), isNull, reason: 'viewport $size');
     }
     tester.view.resetPhysicalSize();
