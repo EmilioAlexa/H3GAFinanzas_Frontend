@@ -73,6 +73,15 @@ class UsuariosController extends StateNotifier<AsyncValue<List<UsuarioModel>>> {
     required String? apellidoMaterno,
     required String correo,
   }) async {
+    if (!demoMode) {
+      final updated = await _repository.update(id,
+          nombre: nombre,
+          apellidoPaterno: apellidoPaterno,
+          apellidoMaterno: apellidoMaterno,
+          correo: correo);
+      await load();
+      return updated;
+    }
     final updated = await _repository.updateDemo(
       id,
       nombre: nombre,
@@ -85,6 +94,11 @@ class UsuariosController extends StateNotifier<AsyncValue<List<UsuarioModel>>> {
   }
 
   Future<UsuarioModel> changeRoleDemo(String id, String roleId) async {
+    if (!demoMode) {
+      final updated = await _repository.changeRole(id, roleId);
+      await load();
+      return updated;
+    }
     final updated = await _repository.changeRoleDemo(id, roleId);
     loadDemo();
     return updated;

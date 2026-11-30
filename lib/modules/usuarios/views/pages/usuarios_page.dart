@@ -548,17 +548,33 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
     List<UsuarioModel> users, {
     UsuarioModel? user,
   }) async {
+    final controller = ref.read(usuariosControllerProvider.notifier);
+    final List<({String id, String nombre})> roles;
+    try {
+      roles = user != null && !controller.demoMode
+          ? await repository.loadRoles()
+          : UsuariosRepository.roles;
+    } catch (_) {
+      if (mounted) {
+        _message('No se pudieron cargar los roles. Inténtalo de nuevo.');
+      }
+      return;
+    }
+    if (!mounted) return;
     final formKey = GlobalKey<FormState>();
     final name = TextEditingController(text: user?.nombre);
     final paternal = TextEditingController(text: user?.apellidoPaterno);
     final maternal = TextEditingController(text: user?.apellidoMaterno);
     final email = TextEditingController(text: user?.correo);
     final password = TextEditingController();
-    var roleId = user?.rolId ?? UsuariosRepository.roles.last.id;
+    String? roleId = user == null
+        ? roles.last.id
+        : roles.any((role) => role.id == user.rolId)
+            ? user.rolId
+            : null;
     var saving = false;
     var showPassword = false;
     UsuarioModel? createdUser;
-    final controller = ref.read(usuariosControllerProvider.notifier);
     try {
       await showDialog<void>(
         context: context,
@@ -593,7 +609,7 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
                                     apellidoPaterno: paternal.text,
                                     apellidoMaterno: maternal.text,
                                     correo: email.text,
-                                    rolId: roleId,
+                                    rolId: roleId!,
                                     contrasena: password.text,
                                   );
                                 } else {
@@ -607,7 +623,7 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
                                   if (roleId != user.rolId) {
                                     await controller.changeRoleDemo(
                                       user.id,
-                                      roleId,
+                                      roleId!,
                                     );
                                   }
                                 }
@@ -623,8 +639,8 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
                                   }
                                 }
                               } catch (error) {
-                                setDialogState(() => saving = false);
                                 if (dialogContext.mounted) {
+                                  setDialogState(() => saving = false);
                                   _message(error.toString());
                                 }
                               }
@@ -678,7 +694,7 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
                             isExpanded: true,
                             initialValue: roleId,
                             decoration: const InputDecoration(labelText: 'Rol'),
-                            items: UsuariosRepository.roles
+                            items: roles
                                 .map((role) => DropdownMenuItem(
                                     value: role.id, child: Text(role.nombre)))
                                 .toList(),
@@ -798,7 +814,21 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
 
   Future<void> _showRoleDialog(
       UsuarioModel user, UsuariosRepository repository) async {
-    var roleId = user.rolId;
+    final controller = ref.read(usuariosControllerProvider.notifier);
+    final List<({String id, String nombre})> roles;
+    try {
+      roles = controller.demoMode
+          ? UsuariosRepository.roles
+          : await repository.loadRoles();
+    } catch (_) {
+      if (mounted) {
+        _message('No se pudieron cargar los roles. Inténtalo de nuevo.');
+      }
+      return;
+    }
+    if (!mounted) return;
+    String? roleId =
+        roles.any((role) => role.id == user.rolId) ? user.rolId : null;
     final next = await showDialog<String>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -816,7 +846,7 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
                         initialValue: roleId,
                         decoration:
                             const InputDecoration(labelText: 'Nuevo rol'),
-                        items: UsuariosRepository.roles
+                        items: roles
                             .map((role) => DropdownMenuItem(
                                 value: role.id, child: Text(role.nombre)))
                             .toList(),
@@ -829,16 +859,20 @@ class _UsuariosPageState extends ConsumerState<UsuariosPage> {
                       onPressed: () => Navigator.pop(context),
                       child: const Text('Cancelar')),
                   FilledButton(
-                      onPressed: () => Navigator.pop(context, roleId),
+                      onPressed: roleId == null
+                          ? null
+                          : () => Navigator.pop(context, roleId),
                       child: const Text('Confirmar cambio')),
                 ],
               )),
     );
     if (next == null || next == user.rolId) return;
-    await ref
-        .read(usuariosControllerProvider.notifier)
-        .changeRoleDemo(user.id, next);
-    if (mounted) _message('Rol actualizado.');
+    try {
+      await controller.changeRoleDemo(user.id, next);
+      if (mounted) _message('Rol actualizado.');
+    } catch (error) {
+      if (mounted) _message(error.toString());
+    }
   }
 
   Future<void> _showStatusDialog(UsuarioModel user) async {

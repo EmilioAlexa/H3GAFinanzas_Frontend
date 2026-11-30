@@ -11,6 +11,49 @@ class UsuariosRepository {
   final List<UsuarioModel> _users;
   final Dio? _dio;
 
+  Future<List<({String id, String nombre})>> loadRoles() async {
+    final response = await _dio!.get<List<dynamic>>('/roles');
+    final records = response.data;
+    if (records == null) {
+      throw const FormatException('El catálogo de roles está vacío.');
+    }
+    final result = <String, ({String id, String nombre})>{};
+    for (final record in records) {
+      if (record is! Map ||
+          record['id'] is! int ||
+          record['nombre'] is! String) {
+        throw const FormatException('El catálogo de roles no es válido.');
+      }
+      final id = record['id'].toString();
+      result[id] = (id: id, nombre: record['nombre'] as String);
+    }
+    return List.unmodifiable(result.values);
+  }
+
+  Future<UsuarioModel> update(
+    String id, {
+    required String nombre,
+    required String apellidoPaterno,
+    required String? apellidoMaterno,
+    required String correo,
+  }) async {
+    final response =
+        await _dio!.patch<Map<String, dynamic>>('/usuarios/$id', data: {
+      'nombre': nombre.trim(),
+      'apellido_paterno': apellidoPaterno.trim(),
+      'apellido_materno': _optional(apellidoMaterno),
+      'correo_electronico': correo.trim(),
+    });
+    return UsuarioModel.fromApi(response.data!);
+  }
+
+  Future<UsuarioModel> changeRole(String id, String roleId) async {
+    final response = await _dio!.patch<Map<String, dynamic>>(
+        '/usuarios/$id/rol',
+        data: {'rol_id': int.parse(roleId)});
+    return UsuarioModel.fromApi(response.data!);
+  }
+
   Future<List<UsuarioModel>> load() async {
     final response = await _dio!.get<List<dynamic>>('/usuarios');
     final records = response.data;
