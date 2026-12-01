@@ -179,20 +179,26 @@ class _ReportOverview extends ConsumerWidget {
         }),
         const SizedBox(height: AppTheme.space4),
         LayoutBuilder(builder: (context, constraints) {
-          final chart = _panel(
-            context,
-            title: 'Ingresos validados por periodo',
-            subtitle: '${filters.granularity} · pagos validados',
-            child: ReportIncomeChart(
-              report: sourceIncome,
-              filters: filters,
-              points: demoServiceFilter
-                  ? const []
-                  : _chartPoints(sourceIncome, filters),
-            ),
-          );
+          final desktop = Responsive.isExpanded(constraints.maxWidth);
+          final chart = LayoutBuilder(
+              builder: (context, panelConstraints) => _panel(
+                    context,
+                    key: const ValueKey('reports-income-panel'),
+                    expandContent: desktop && panelConstraints.hasBoundedHeight,
+                    title: 'Ingresos validados por periodo',
+                    subtitle: '${filters.granularity} · pagos validados',
+                    child: ReportIncomeChart(
+                      expandPlot: desktop && panelConstraints.hasBoundedHeight,
+                      report: sourceIncome,
+                      filters: filters,
+                      points: demoServiceFilter
+                          ? const []
+                          : _chartPoints(sourceIncome, filters),
+                    ),
+                  ));
           final service = _panel(
             context,
+            key: const ValueKey('reports-service-panel'),
             title: 'Distribución por servicio',
             subtitle: 'Ingresos del periodo',
             child: ReportDistributionChart(
@@ -205,20 +211,28 @@ class _ReportOverview extends ConsumerWidget {
               expectedTotal:
                   demoServiceFilter ? income.total : sourceIncome.total,
               isServiceBreakdown: true,
+              compactLayout: desktop,
             ),
           );
-          if (!Responsive.isExpanded(constraints.maxWidth)) {
+          if (!desktop) {
             return Column(children: [
               chart,
               const SizedBox(height: AppTheme.space4),
               service,
             ]);
           }
-          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(flex: 3, child: chart),
-            const SizedBox(width: AppTheme.space4),
-            Expanded(flex: 2, child: service),
-          ]);
+          return Table(
+            defaultVerticalAlignment:
+                TableCellVerticalAlignment.intrinsicHeight,
+            columnWidths: const {
+              0: FlexColumnWidth(3),
+              1: FixedColumnWidth(AppTheme.space4),
+              2: FlexColumnWidth(2),
+            },
+            children: [
+              TableRow(children: [chart, const SizedBox.shrink(), service])
+            ],
+          );
         }),
         const SizedBox(height: AppTheme.space4),
         _commissionStrip(context, commissions, filters),
@@ -904,10 +918,13 @@ Widget _imssNotice(BuildContext context) => const AppNotice(
     );
 
 Widget _panel(BuildContext context,
-        {required String title,
+        {Key? key,
+        bool expandContent = false,
+        required String title,
         required String subtitle,
         required Widget child}) =>
     Container(
+      key: key,
       padding: const EdgeInsets.all(AppTheme.space4),
       decoration: BoxDecoration(
         color: AppTheme.surface,
@@ -928,7 +945,7 @@ Widget _panel(BuildContext context,
                 .bodyMedium
                 ?.copyWith(color: AppTheme.muted)),
         const SizedBox(height: AppTheme.space4),
-        child,
+        if (expandContent) Expanded(child: child) else child,
       ]),
     );
 

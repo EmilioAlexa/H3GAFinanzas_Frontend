@@ -83,6 +83,13 @@ void main() {
     expect(
         find.text(
             'APD\n\$100.05 MXN\n80.04% del total\n04/04/2025 – 23/05/2025'),
+        findsNothing);
+    expect(
+        find.descendant(
+            of: distributions.first, matching: find.text(r'$100.05 MXN')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: distributions.first, matching: find.text('80.04%')),
         findsOneWidget);
     expect(
         find.text('El desglose recibido no coincide con el total del periodo.'),

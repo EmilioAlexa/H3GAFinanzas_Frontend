@@ -28,11 +28,13 @@ class ReportIncomeChart extends StatelessWidget {
       {required this.report,
       required this.filters,
       required this.points,
+      this.expandPlot = false,
       super.key});
 
   final ReportDataModel report;
   final ReportFiltersModel filters;
   final List<ReportPointModel> points;
+  final bool expandPlot;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +52,15 @@ class ReportIncomeChart extends StatelessWidget {
     final bounds =
         _bounds([...points, ...previousPoints].map((point) => point.amount));
     final interval = (bounds.max - bounds.min) / 4;
+    final plot = Semantics(
+      label:
+          'Ingresos validados en MXN. ${points.indexed.map((entry) => '${labels[entry.$1].detail}: ${_mxn(entry.$2.amount)}').join('. ')}',
+      child: SizedBox(
+        height: 240,
+        child: _plot(
+            context, labels, previousPoints, previousLabels, bounds, interval),
+      ),
+    );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (filters.compare && points.isNotEmpty)
         Padding(
@@ -64,150 +75,150 @@ class ReportIncomeChart extends StatelessWidget {
                 ])),
       if (points.isEmpty)
         const _ChartMessage('Sin ingresos disponibles para el periodo.')
+      else if (expandPlot)
+        Expanded(child: plot)
       else
-        Semantics(
-          label:
-              'Ingresos validados en MXN. ${points.indexed.map((entry) => '${labels[entry.$1].detail}: ${_mxn(entry.$2.amount)}').join('. ')}',
-          child: SizedBox(
-            height: 240,
-            child: LayoutBuilder(builder: (context, constraints) {
-              final labelCount =
-                  math.max(2, (constraints.maxWidth / 76).floor());
-              final step = math.max(1, (points.length / labelCount).ceil());
-              return LineChart(
-                LineChartData(
-                  minX: points.length == 1 ? -1 : 0,
-                  maxX: points.length == 1 ? 1 : (points.length - 1).toDouble(),
-                  minY: bounds.min,
-                  maxY: bounds.max,
-                  gridData: FlGridData(
-                      drawVerticalLine: false,
-                      horizontalInterval: interval,
-                      getDrawingHorizontalLine: (_) =>
-                          const FlLine(color: AppTheme.line)),
-                  borderData: FlBorderData(show: false),
-                  titlesData: FlTitlesData(
-                    topTitles: const AxisTitles(),
-                    rightTitles: const AxisTitles(),
-                    leftTitles: AxisTitles(
-                        sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 52,
-                      interval: interval,
-                      minIncluded: false,
-                      maxIncluded: false,
-                      getTitlesWidget: (value, meta) => SideTitleWidget(
-                          meta: meta,
-                          child: Text(
-                              NumberFormat.compactCurrency(
-                                      locale: 'es_MX', symbol: r'$')
-                                  .format(value),
-                              style: const TextStyle(
-                                  color: AppTheme.muted, fontSize: 10))),
-                    )),
-                    bottomTitles: AxisTitles(
-                        sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 30,
-                      interval: 1,
-                      getTitlesWidget: (value, meta) {
-                        final index = value.toInt();
-                        if (value != index ||
-                            index < 0 ||
-                            index >= points.length ||
-                            index % step != 0) {
-                          return const SizedBox.shrink();
-                        }
-                        return SideTitleWidget(
-                            meta: meta,
-                            space: 6,
-                            fitInside: SideTitleFitInsideData.fromTitleMeta(
-                                meta,
-                                distanceFromEdge: 0),
-                            child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 70),
-                                child: Text(labels[index].axis,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        color: AppTheme.muted, fontSize: 10))));
-                      },
-                    )),
-                  ),
-                  lineBarsData: [
-                    LineChartBarData(
-                      spots: [
-                        for (final (index, point) in points.indexed)
-                          FlSpot(index.toDouble(), point.amount.toDouble())
-                      ],
-                      color: AppTheme.secondaryDark,
-                      barWidth: 3,
-                      isStrokeCapRound: true,
-                      dotData: FlDotData(
-                          show: points.length <= 18,
-                          getDotPainter: (_, __, ___, ____) =>
-                              FlDotCirclePainter(
-                                  radius: 3,
-                                  color: AppTheme.secondaryDark,
-                                  strokeColor: Colors.white,
-                                  strokeWidth: 1)),
-                      belowBarData: BarAreaData(
-                          show: true,
-                          cutOffY: 0,
-                          applyCutOffY: true,
-                          gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                AppTheme.secondary.withValues(alpha: .26),
-                                AppTheme.secondary.withValues(alpha: .04)
-                              ])),
-                    ),
-                    if (previousPoints.isNotEmpty)
-                      LineChartBarData(
-                        spots: [
-                          for (final (index, point) in previousPoints.indexed)
-                            FlSpot(index.toDouble(), point.amount.toDouble())
-                        ],
-                        color: AppTheme.infoBase,
-                        barWidth: 3,
-                        dashArray: [6, 4],
-                        dotData: FlDotData(show: previousPoints.length == 1),
-                      ),
-                  ],
-                  lineTouchData: LineTouchData(
-                    mouseCursorResolver: (_, result) =>
-                        result?.lineBarSpots?.isNotEmpty == true
-                            ? SystemMouseCursors.click
-                            : MouseCursor.defer,
-                    touchTooltipData: LineTouchTooltipData(
-                      fitInsideHorizontally: true,
-                      fitInsideVertically: true,
-                      tooltipBorderRadius: BorderRadius.circular(8),
-                      maxContentWidth: 200,
-                      getTooltipColor: (_) => AppTheme.primary,
-                      getTooltipItems: (spots) => [
-                        for (final spot in spots)
-                          LineTooltipItem(
-                              '${filters.compare ? spot.barIndex == 0 ? 'Periodo actual\n' : 'Periodo anterior\n' : ''}'
-                              '${spot.barIndex == 0 ? labels[spot.spotIndex].detail : previousLabels[spot.spotIndex].detail}\n'
-                              '${_mxn((spot.barIndex == 0 ? points : previousPoints)[spot.spotIndex].amount)}',
-                              const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600))
-                      ],
-                    ),
-                  ),
-                ),
-                duration: _animation,
-                curve: Curves.easeOutCubic,
-              );
-            }),
-          ),
-        ),
+        plot,
       if (filters.compare) _comparison(),
     ]);
   }
+
+  Widget _plot(
+          BuildContext context,
+          List<({String axis, String detail})> labels,
+          List<ReportPointModel> previousPoints,
+          List<({String axis, String detail})> previousLabels,
+          ({double min, double max}) bounds,
+          double interval) =>
+      LayoutBuilder(builder: (context, constraints) {
+        final labelCount = math.max(2, (constraints.maxWidth / 76).floor());
+        final step = math.max(1, (points.length / labelCount).ceil());
+        return LineChart(
+          LineChartData(
+            minX: points.length == 1 ? -1 : 0,
+            maxX: points.length == 1 ? 1 : (points.length - 1).toDouble(),
+            minY: bounds.min,
+            maxY: bounds.max,
+            gridData: FlGridData(
+                drawVerticalLine: false,
+                horizontalInterval: interval,
+                getDrawingHorizontalLine: (_) =>
+                    const FlLine(color: AppTheme.line)),
+            borderData: FlBorderData(show: false),
+            titlesData: FlTitlesData(
+              topTitles: const AxisTitles(),
+              rightTitles: const AxisTitles(),
+              leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 52,
+                interval: interval,
+                minIncluded: false,
+                maxIncluded: false,
+                getTitlesWidget: (value, meta) => SideTitleWidget(
+                    meta: meta,
+                    child: Text(
+                        NumberFormat.compactCurrency(
+                                locale: 'es_MX', symbol: r'$')
+                            .format(value),
+                        style: const TextStyle(
+                            color: AppTheme.muted, fontSize: 10))),
+              )),
+              bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 30,
+                interval: 1,
+                getTitlesWidget: (value, meta) {
+                  final index = value.toInt();
+                  if (value != index ||
+                      index < 0 ||
+                      index >= points.length ||
+                      index % step != 0) {
+                    return const SizedBox.shrink();
+                  }
+                  return SideTitleWidget(
+                      meta: meta,
+                      space: 6,
+                      fitInside: SideTitleFitInsideData.fromTitleMeta(meta,
+                          distanceFromEdge: 0),
+                      child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 70),
+                          child: Text(labels[index].axis,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: AppTheme.muted, fontSize: 10))));
+                },
+              )),
+            ),
+            lineBarsData: [
+              LineChartBarData(
+                spots: [
+                  for (final (index, point) in points.indexed)
+                    FlSpot(index.toDouble(), point.amount.toDouble())
+                ],
+                color: AppTheme.secondaryDark,
+                barWidth: 3,
+                isStrokeCapRound: true,
+                dotData: FlDotData(
+                    show: points.length <= 18,
+                    getDotPainter: (_, __, ___, ____) => FlDotCirclePainter(
+                        radius: 3,
+                        color: AppTheme.secondaryDark,
+                        strokeColor: Colors.white,
+                        strokeWidth: 1)),
+                belowBarData: BarAreaData(
+                    show: true,
+                    cutOffY: 0,
+                    applyCutOffY: true,
+                    gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          AppTheme.secondary.withValues(alpha: .26),
+                          AppTheme.secondary.withValues(alpha: .04)
+                        ])),
+              ),
+              if (previousPoints.isNotEmpty)
+                LineChartBarData(
+                  spots: [
+                    for (final (index, point) in previousPoints.indexed)
+                      FlSpot(index.toDouble(), point.amount.toDouble())
+                  ],
+                  color: AppTheme.infoBase,
+                  barWidth: 3,
+                  dashArray: [6, 4],
+                  dotData: FlDotData(show: previousPoints.length == 1),
+                ),
+            ],
+            lineTouchData: LineTouchData(
+              mouseCursorResolver: (_, result) =>
+                  result?.lineBarSpots?.isNotEmpty == true
+                      ? SystemMouseCursors.click
+                      : MouseCursor.defer,
+              touchTooltipData: LineTouchTooltipData(
+                fitInsideHorizontally: true,
+                fitInsideVertically: true,
+                tooltipBorderRadius: BorderRadius.circular(8),
+                maxContentWidth: 200,
+                getTooltipColor: (_) => AppTheme.primary,
+                getTooltipItems: (spots) => [
+                  for (final spot in spots)
+                    LineTooltipItem(
+                        '${filters.compare ? spot.barIndex == 0 ? 'Periodo actual\n' : 'Periodo anterior\n' : ''}'
+                        '${spot.barIndex == 0 ? labels[spot.spotIndex].detail : previousLabels[spot.spotIndex].detail}\n'
+                        '${_mxn((spot.barIndex == 0 ? points : previousPoints)[spot.spotIndex].amount)}',
+                        const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.w600))
+                ],
+              ),
+            ),
+          ),
+          duration: _animation,
+          curve: Curves.easeOutCubic,
+        );
+      });
 
   Widget _comparison() {
     final previous = report.comparisonTotal;
@@ -295,12 +306,14 @@ class ReportDistributionChart extends StatefulWidget {
       required this.filters,
       this.expectedTotal,
       this.isServiceBreakdown = false,
+      this.compactLayout = false,
       super.key});
 
   final List<ReportRowModel> rows;
   final ReportFiltersModel filters;
   final Decimal? expectedTotal;
   final bool isServiceBreakdown;
+  final bool compactLayout;
 
   @override
   State<ReportDistributionChart> createState() =>
@@ -470,12 +483,6 @@ class _ReportDistributionChartState extends State<ReportDistributionChart> {
     if (sum == Decimal.zero) {
       return const _ChartMessage('Sin ingresos para distribuir en el periodo.');
     }
-    final selected = _selected == null ? null : rows[_selected!];
-    final range =
-        '${MoneyFormatter.formatDate(widget.filters.from)} – ${MoneyFormatter.formatDate(widget.filters.to)}';
-    String detail(ReportRowModel row) =>
-        '${_serviceLabel(row.title)}\n${_mxn(row.amount)}'
-        '${row.percentage == null ? '' : '\n${row.percentage}% del total'}\n$range';
     Color color(ReportRowModel row) => switch (_serviceLabel(row.title)) {
           'APD' => AppTheme.primary,
           'M10' => AppTheme.secondary,
@@ -483,126 +490,121 @@ class _ReportDistributionChartState extends State<ReportDistributionChart> {
           'M40R' => AppTheme.gold,
           _ => AppTheme.muted,
         };
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      LayoutBuilder(builder: (context, constraints) {
-        final size = math.min(constraints.maxWidth, 280.0);
-        final hole = size * .29;
-        return Center(
-            child: SizedBox(
-                width: size,
-                height: size,
-                child: Stack(alignment: Alignment.center, children: [
-                  PieChart(
-                      PieChartData(
-                        centerSpaceRadius: hole,
-                        sectionsSpace: 3,
-                        startDegreeOffset: -90,
-                        sections: [
-                          for (final (index, row) in rows.indexed)
-                            PieChartSectionData(
-                                value: row.amount.toDouble(),
-                                color: color(row),
-                                showTitle: false,
-                                radius:
-                                    size * (_selected == index ? .16 : .135),
-                                borderSide: _selected == index
-                                    ? const BorderSide(
-                                        color: AppTheme.primary, width: 2)
-                                    : BorderSide.none)
-                        ],
-                        pieTouchData: PieTouchData(
-                          mouseCursorResolver: (_, response) =>
-                              response?.touchedSection == null
-                                  ? MouseCursor.defer
-                                  : SystemMouseCursors.click,
-                          touchCallback: (event, response) {
-                            final index =
-                                response?.touchedSection?.touchedSectionIndex;
-                            final next = event.isInterestedForInteractions &&
-                                    index != null &&
-                                    index >= 0 &&
-                                    index < rows.length
-                                ? index
-                                : null;
-                            if (_selected != next) {
-                              setState(() => _selected = next);
-                            }
-                          },
-                        ),
+    final ring = LayoutBuilder(builder: (context, constraints) {
+      final size =
+          math.min(constraints.maxWidth, widget.compactLayout ? 220.0 : 280.0);
+      final hole = size * .29;
+      return Center(
+          child: SizedBox(
+              width: size,
+              height: size,
+              child: Stack(alignment: Alignment.center, children: [
+                PieChart(
+                    PieChartData(
+                      centerSpaceRadius: hole,
+                      sectionsSpace: 3,
+                      startDegreeOffset: -90,
+                      sections: [
+                        for (final (index, row) in rows.indexed)
+                          PieChartSectionData(
+                              value: row.amount.toDouble(),
+                              color: color(row),
+                              showTitle: false,
+                              radius: size * (_selected == index ? .16 : .135),
+                              borderSide: _selected == index
+                                  ? const BorderSide(
+                                      color: AppTheme.primary, width: 2)
+                                  : BorderSide.none)
+                      ],
+                      pieTouchData: PieTouchData(
+                        mouseCursorResolver: (_, response) =>
+                            response?.touchedSection == null
+                                ? MouseCursor.defer
+                                : SystemMouseCursors.click,
+                        touchCallback: (event, response) {
+                          final index =
+                              response?.touchedSection?.touchedSectionIndex;
+                          final next = event.isInterestedForInteractions &&
+                                  index != null &&
+                                  index >= 0 &&
+                                  index < rows.length
+                              ? index
+                              : null;
+                          if (_selected != next) {
+                            setState(() => _selected = next);
+                          }
+                        },
                       ),
-                      duration: _animation,
-                      curve: Curves.easeOutCubic),
-                  IgnorePointer(
-                      child: SizedBox(
-                          width: hole * 1.8,
-                          child:
-                              Column(mainAxisSize: MainAxisSize.min, children: [
-                            Text('Total del periodo',
-                                style: Theme.of(context).textTheme.bodySmall,
-                                textAlign: TextAlign.center),
-                            const SizedBox(height: 6),
-                            if (total == null)
-                              const Text('No disponible')
-                            else
-                              FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(MoneyFormatter.format(total),
-                                      style: const TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppTheme.primary))),
-                            const Text('MXN',
-                                style: TextStyle(
-                                    color: AppTheme.muted, fontSize: 11)),
-                          ]))),
-                ])));
-      }),
+                    ),
+                    duration: _animation,
+                    curve: Curves.easeOutCubic),
+                IgnorePointer(
+                    child: SizedBox(
+                        width: hole * 1.8,
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text('Total del periodo',
+                              style: Theme.of(context).textTheme.bodySmall,
+                              textAlign: TextAlign.center),
+                          const SizedBox(height: 6),
+                          if (total == null)
+                            const Text('No disponible')
+                          else
+                            FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(MoneyFormatter.format(total),
+                                    style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.primary))),
+                          const Text('MXN',
+                              style: TextStyle(
+                                  color: AppTheme.muted, fontSize: 11)),
+                        ]))),
+              ])));
+    });
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.compactLayout) SizedBox(height: 220, child: ring) else ring,
       const SizedBox(height: AppTheme.space2),
       for (final (index, row) in rows.indexed)
-        Tooltip(
-            message: detail(row),
-            child: InkWell(
-              onTap: () =>
-                  setState(() => _selected = _selected == index ? null : index),
-              borderRadius: BorderRadius.circular(6),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
-                decoration: BoxDecoration(
-                    color: _selected == index
-                        ? AppTheme.secondarySoft
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(6)),
-                child: Row(children: [
-                  Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                          color: color(row), shape: BoxShape.circle)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: Text(_serviceLabel(row.title),
-                          style: const TextStyle(fontWeight: FontWeight.w600))),
-                  Flexible(
-                      flex: 2,
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(_mxn(row.amount), textAlign: TextAlign.end),
-                            Text(
-                                row.percentage == null
-                                    ? 'Porcentaje no disponible'
-                                    : '${row.percentage}%',
-                                style: const TextStyle(
-                                    color: AppTheme.muted, fontSize: 12)),
-                          ])),
-                ]),
-              ),
-            )),
-      if (selected != null)
-        Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(detail(selected),
-                style: Theme.of(context).textTheme.bodySmall)),
+        InkWell(
+          onTap: () =>
+              setState(() => _selected = _selected == index ? null : index),
+          borderRadius: BorderRadius.circular(6),
+          child: Container(
+            padding: EdgeInsets.symmetric(
+                vertical: widget.compactLayout ? 5 : 9, horizontal: 6),
+            decoration: BoxDecoration(
+                color: _selected == index
+                    ? AppTheme.secondarySoft
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(6)),
+            child: Row(children: [
+              Container(
+                  width: 10,
+                  height: 10,
+                  decoration:
+                      BoxDecoration(color: color(row), shape: BoxShape.circle)),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Text(_serviceLabel(row.title),
+                      style: const TextStyle(fontWeight: FontWeight.w600))),
+              Flexible(
+                  flex: 2,
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(_mxn(row.amount), textAlign: TextAlign.end),
+                        Text(
+                            row.percentage == null
+                                ? 'Porcentaje no disponible'
+                                : '${row.percentage}%',
+                            style: const TextStyle(
+                                color: AppTheme.muted, fontSize: 12)),
+                      ])),
+            ]),
+          ),
+        ),
       if (total != null && sum != total)
         const Text('El desglose recibido no coincide con el total del periodo.',
             style: TextStyle(color: AppTheme.muted)),

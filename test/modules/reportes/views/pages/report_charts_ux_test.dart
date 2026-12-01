@@ -63,12 +63,15 @@ void main() {
       expect(
           find.text(
               'APD\n\$40.01 MXN\n40.01% del total\n06/11/2026 – 12/11/2026'),
-          findsOneWidget);
+          findsNothing);
+      expect(find.text(r'$40.01 MXN'), findsOneWidget);
+      expect(find.text('40.01%'), findsOneWidget);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       await mouse.moveTo(tester.getCenter(find.text('M10')));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.textContaining('M10\n\$30.02 MXN'), findsWidgets);
+      expect(find.textContaining('M10\n\$30.02 MXN'), findsNothing);
+      expect(find.text(r'$30.02 MXN'), findsOneWidget);
       await mouse.removePointer();
       expect(tester.takeException(), isNull);
     });
