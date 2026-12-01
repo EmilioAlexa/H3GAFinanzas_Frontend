@@ -159,17 +159,17 @@ class ComisionDetallePage extends ConsumerWidget {
                 ? _myStatus(payment)
                 : dispersed
                     ? 'Dispersada'
-                    : 'Pendiente de dispersión'),
+                    : 'pendiente'),
             const SizedBox(width: AppTheme.space4),
             Expanded(
               child: Text(
                 advisor
                     ? (dispersed
                         ? 'Tu comisión ya fue dispersada.'
-                        : 'Tu comisión queda pendiente de dispersión.')
+                        : 'Tu comisión queda pendiente.')
                     : dispersed
                         ? 'Dispersión conservada tal como se aplicó al validar el pago.'
-                        : 'La distribución queda pendiente de dispersión.',
+                        : 'La distribución queda pendiente.',
                 style: const TextStyle(color: AppTheme.muted),
               ),
             ),
@@ -294,7 +294,7 @@ class ComisionDetallePage extends ConsumerWidget {
                 context,
                 item,
                 showActions:
-                    item.status == 'Pendiente de dispersión',
+                    item.status == 'pendiente',
                 onDisperse: () =>
                     _confirmDispersion(context, ref, session, payment, item),
               ),
@@ -608,7 +608,7 @@ class ComisionDetallePage extends ConsumerWidget {
     if (mine.isEmpty) return 'Sin comisión asignada';
     return mine.every((item) => item.status == 'Dispersada')
         ? 'Dispersada'
-        : 'Pendiente de dispersión';
+        : 'pendiente';
   }
 
   Color _conceptColor(int conceptId) => switch (conceptId) {

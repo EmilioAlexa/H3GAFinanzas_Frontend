@@ -111,7 +111,7 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
       final advisor = payment.snapshot.where((item) => item.conceptId == 1);
       return sum +
           (advisor.isNotEmpty &&
-                  advisor.first.status == 'Pendiente de dispersión'
+                  advisor.first.status == 'pendiente'
               ? advisor.first.amount
               : Decimal.zero);
     });
@@ -377,7 +377,7 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
     final dispersed = personal.isNotEmpty &&
         personal.every((item) => item.status == 'Dispersada');
     return AppBadge(
-      label: dispersed ? 'Dispersada' : 'Pendiente de dispersión',
+      label: dispersed ? 'Dispersada' : 'pendiente',
       tone: dispersed ? AppBadgeTone.success : AppBadgeTone.warning,
     );
   }

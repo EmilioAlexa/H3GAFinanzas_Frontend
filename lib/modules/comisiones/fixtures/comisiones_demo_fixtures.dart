@@ -32,12 +32,12 @@ abstract final class ComisionesDemoFixtures {
           id: 'demo-commission-payment-3',
           title: 'PG-2025-0502',
           subtitle: 'Carlos Mendoza Ruiz · H3-M10-0391',
-          status: 'Pendiente de dispersión'),
+          status: 'pendiente'),
       DemoRecord(
           id: 'demo-commission-payment-4',
           title: 'PG-2025-0503',
           subtitle: 'Rosa Elena Pacheco · H3-APD-0189',
-          status: 'Pendiente de dispersión'),
+          status: 'pendiente'),
     ],
     notes: [
       'Montos, contratos, receptores e IDs de conceptos son muestras locales; Empresa se calcula como remanente.',
@@ -196,13 +196,13 @@ abstract final class ComisionesDemoFixtures {
       assignedToCurrentAdvisor: false,
       snapshot: [
         _snapshot('demo-com-3-advisor', 1, 'Asesor', 'Jorge Silva', '10',
-            '1000', 'Pendiente de dispersión'),
+            '1000', 'pendiente'),
         _snapshot('demo-com-3-director', 2, 'Director', 'Ricardo Treviño', '5',
-            '500', 'Pendiente de dispersión'),
+            '500', 'pendiente'),
         _snapshot('demo-com-3-manager', 3, 'Gerente', 'Paola Garza', '5', '500',
-            'Pendiente de dispersión'),
+            'pendiente'),
         _snapshot('demo-com-3-imss', 4, 'IMSS', 'IMSS · Cuenta institucional',
-            '50', '5000', 'Pendiente de dispersión'),
+            '50', '5000', 'pendiente'),
       ],
       configuration: _config([
         _line(1, 'Asesor', 'demo-receiver-advisor-2', 'Jorge Silva', '10'),
@@ -227,9 +227,9 @@ abstract final class ComisionesDemoFixtures {
       assignedToCurrentAdvisor: true,
       snapshot: [
         _snapshot('demo-com-4-advisor', 1, 'Asesor', 'Daniela Cruz', '8', '800',
-            'Pendiente de dispersión'),
+            'pendiente'),
         _snapshot('demo-com-4-broker', 6, 'Bróker', 'Grupo Asesor Norte', '8',
-            '800', 'Pendiente de dispersión'),
+            '800', 'pendiente'),
       ],
       configuration: _config([
         _line(1, 'Asesor', 'demo-receiver-advisor-1', 'Daniela Cruz', '8'),

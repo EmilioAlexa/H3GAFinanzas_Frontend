@@ -327,14 +327,32 @@ class DashboardPage extends ConsumerWidget {
   ) =>
       Column(
         children: [
-          _responsivePair(
-            context,
-            size,
-            _incomePanel(context, model),
-            _attentionPanel(context, model),
-            firstFlex: 3,
-            secondFlex: 2,
-          ),
+          if (size == WindowSizeClass.expandido)
+            Table(
+              columnWidths: const {
+                0: FlexColumnWidth(3),
+                1: FixedColumnWidth(AppTheme.space5),
+                2: FlexColumnWidth(2),
+              },
+              defaultVerticalAlignment:
+                  TableCellVerticalAlignment.intrinsicHeight,
+              children: [
+                TableRow(children: [
+                  _incomePanel(context, model),
+                  const SizedBox.shrink(),
+                  _attentionPanel(context, model),
+                ]),
+              ],
+            )
+          else
+            _responsivePair(
+              context,
+              size,
+              _incomePanel(context, model),
+              _attentionPanel(context, model),
+              firstFlex: 3,
+              secondFlex: 2,
+            ),
           const SizedBox(height: AppTheme.space5),
           _responsivePair(
             context,

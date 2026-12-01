@@ -285,7 +285,7 @@ class ComisionesRepository {
         payment.snapshot.indexWhere((item) => item.id == commissionId);
     if (itemIndex < 0) throw StateError('Comisión demo no disponible.');
     final commission = payment.snapshot[itemIndex];
-    if (commission.status != 'Pendiente de dispersión') {
+    if (commission.status != 'pendiente') {
       throw StateError('Solo se dispersan comisiones pendientes.');
     }
     final updatedCommission = commission.copyWithStatus(

@@ -953,7 +953,7 @@ AppBadge _statusBadge(String status) => AppBadge(
       label: status,
       tone: switch (status) {
         'Dispersada' => AppBadgeTone.success,
-        'Pendiente de dispersión' => AppBadgeTone.warning,
+        'pendiente' => AppBadgeTone.warning,
         'Referencial' => AppBadgeTone.info,
         _ => AppBadgeTone.neutral,
       },
