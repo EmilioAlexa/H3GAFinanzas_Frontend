@@ -112,50 +112,53 @@ class _CortesPageState extends ConsumerState<CortesPage> {
           child: Column(children: [
             Padding(
               padding: const EdgeInsets.all(AppTheme.space4),
-              child: Wrap(
-                alignment: WrapAlignment.start,
-                spacing: AppTheme.space2,
-                runSpacing: AppTheme.space2,
-                children: [
-                  SizedBox(
-                    width: 230,
-                    child: AppFilterDropdown<String>(
-                      value: _periodFilter,
-                      label: 'Periodo',
-                      items: ['Todos los periodos', ...periods]
-                          .map((period) => DropdownMenuItem(
-                              value: period, child: Text(period)))
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => _periodFilter = value);
-                        }
-                      },
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  alignment: WrapAlignment.start,
+                  spacing: AppTheme.space2,
+                  runSpacing: AppTheme.space2,
+                  children: [
+                    SizedBox(
+                      width: 230,
+                      child: AppFilterDropdown<String>(
+                        value: _periodFilter,
+                        label: 'Periodo',
+                        items: ['Todos los periodos', ...periods]
+                            .map((period) => DropdownMenuItem(
+                                value: period, child: Text(period)))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _periodFilter = value);
+                          }
+                        },
+                      ),
                     ),
-                  ),
-                  SizedBox(
-                    width: 230,
-                    child: AppFilterDropdown<String>(
-                      value: _statusFilter,
-                      label: 'Estado',
-                      items: const [
-                        'Todos los estados',
-                        'En preparación',
-                        'Abierto',
-                        'Cerrado',
-                        'Cancelado',
-                      ]
-                          .map((status) => DropdownMenuItem(
-                              value: status, child: Text(status)))
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => _statusFilter = value);
-                        }
-                      },
+                    SizedBox(
+                      width: 230,
+                      child: AppFilterDropdown<String>(
+                        value: _statusFilter,
+                        label: 'Estado',
+                        items: const [
+                          'Todos los estados',
+                          'En preparación',
+                          'Abierto',
+                          'Cerrado',
+                          'Cancelado',
+                        ]
+                            .map((status) => DropdownMenuItem(
+                                value: status, child: Text(status)))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _statusFilter = value);
+                          }
+                        },
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             const Divider(height: 1),

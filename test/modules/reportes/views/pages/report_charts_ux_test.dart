@@ -58,6 +58,17 @@ void main() {
       expect(find.text(r'$100.00'), findsOneWidget);
       expect(find.text('Total del periodo'), findsOneWidget);
       expect(find.text('40.01%'), findsOneWidget);
+      final legendRow = find
+          .ancestor(of: find.text('APD'), matching: find.byType(InkWell))
+          .first;
+      final rightEdge = tester.getRect(legendRow).right - 6;
+      expect(tester.getRect(find.text(r'$40.01 MXN')).right,
+          closeTo(rightEdge, .01));
+      expect(
+          tester.getRect(find.text('40.01%')).right, closeTo(rightEdge, .01));
+      expect(tester.widget<Text>(find.text(r'$40.01 MXN')).textAlign,
+          TextAlign.end);
+      expect(tester.widget<Text>(find.text('40.01%')).textAlign, TextAlign.end);
       await tester.tap(find.text('APD'));
       await tester.pumpAndSettle();
       expect(
@@ -76,6 +87,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+      'long financial values stay complete and right aligned on a narrow card',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final amount = Decimal.parse('123456789012345678.91');
+    await _mount(
+        tester,
+        ReportDistributionChart(rows: [
+          ReportRowModel(
+              title: 'APD', amount: amount, percentage: Decimal.fromInt(100)),
+        ], filters: _filters, expectedTotal: amount, isServiceBreakdown: true));
+    final value = find.text(r'$123,456,789,012,345,678.91 MXN');
+    expect(value, findsOneWidget);
+    final text = tester.widget<Text>(value);
+    expect(text.maxLines, isNull);
+    expect(text.overflow, isNot(TextOverflow.ellipsis));
+    expect(text.textAlign, TextAlign.end);
+    final row = find
+        .ancestor(of: find.text('APD'), matching: find.byType(InkWell))
+        .first;
+    final right = tester.getRect(row).right - 6;
+    expect(tester.getRect(value).right, closeTo(right, .01));
+    expect(tester.getRect(find.text('100%')).right, closeTo(right, .01));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('empty, zero and inconsistent donut values have explicit states',
       (tester) async {

@@ -589,16 +589,17 @@ class _ReportDistributionChartState extends State<ReportDistributionChart> {
               Expanded(
                   child: Text(_serviceLabel(row.title),
                       style: const TextStyle(fontWeight: FontWeight.w600))),
-              Flexible(
+              Expanded(
                   flex: 2,
                   child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(_mxn(row.amount), textAlign: TextAlign.end),
                         Text(
                             row.percentage == null
                                 ? 'Porcentaje no disponible'
                                 : '${row.percentage}%',
+                            textAlign: TextAlign.end,
                             style: const TextStyle(
                                 color: AppTheme.muted, fontSize: 12)),
                       ])),
