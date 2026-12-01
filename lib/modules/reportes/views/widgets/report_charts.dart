@@ -11,6 +11,7 @@ import '../../models/report_data_model.dart';
 import '../../models/report_filters_model.dart';
 import '../../models/report_point_model.dart';
 import '../../models/report_row_model.dart';
+import 'destination_distribution.dart';
 
 const _colors = [
   AppTheme.primary,
@@ -320,27 +321,27 @@ class _ReportDistributionChartState extends State<ReportDistributionChart> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = widget.rows.where((row) => row.hasAmount).toList();
-    if (rows.isEmpty) {
+    final availableRows = widget.rows.where((row) => row.hasAmount).toList();
+    if (availableRows.isEmpty) {
       return const _ChartMessage('Sin importes para el periodo.');
     }
-    if (widget.isServiceBreakdown) return _donut(context, rows);
-    final total = widget.expectedTotal;
+    if (widget.isServiceBreakdown) return _donut(context, availableRows);
+    final total = widget.expectedTotal ??
+        availableRows.fold<Decimal>(
+            Decimal.zero, (sum, row) => sum + row.amount);
+    final rows = groupReportDestinations(availableRows, total);
     final bounds = _bounds([
       for (final row in rows) row.amount,
-      if (total != null) total,
+      total,
     ], pad: false);
-    final reconciles = total == null ||
+    final reconciles =
         rows.fold(Decimal.zero, (sum, row) => sum + row.amount) == total;
     final range =
         '${MoneyFormatter.formatDate(widget.filters.from)} – ${MoneyFormatter.formatDate(widget.filters.to)}';
-    String label(ReportRowModel row) => row.title;
+    String label(ReportRowModel row) =>
+        row.title.isEmpty ? 'Destino no informado' : row.title;
     String detail(ReportRowModel row) => [
           label(row),
-          if (!widget.isServiceBreakdown &&
-              (row.subtitle ?? '').isNotEmpty &&
-              row.subtitle != row.title)
-            row.subtitle!,
           _mxn(row.amount),
           if (row.percentage != null) '${row.percentage}% del total',
           range,
@@ -383,13 +384,10 @@ class _ReportDistributionChartState extends State<ReportDistributionChart> {
                             style: Theme.of(context).textTheme.bodySmall),
                       ]),
                   const SizedBox(height: 6),
+                  const Text('Total agrupado del período',
+                      style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                   Text(_destinationDescription(row.title),
                       style: Theme.of(context).textTheme.bodySmall),
-                  if ((row.subtitle ?? '').isNotEmpty &&
-                      row.subtitle != row.title)
-                    Text(row.subtitle!,
-                        style: const TextStyle(
-                            color: AppTheme.muted, fontSize: 12)),
                   if (row.percentage == null)
                     const Text('Participación porcentual no disponible',
                         style: TextStyle(color: AppTheme.muted, fontSize: 12)),
@@ -452,6 +450,12 @@ class _ReportDistributionChartState extends State<ReportDistributionChart> {
             padding: EdgeInsets.only(top: AppTheme.space2),
             child: Text(
                 'El desglose recibido no coincide con el total del periodo.',
+                style: TextStyle(color: AppTheme.muted))),
+      if (availableRows.length != widget.rows.length)
+        const Padding(
+            padding: EdgeInsets.only(top: AppTheme.space2),
+            child: Text(
+                'Hay importes no disponibles en la respuesta del período.',
                 style: TextStyle(color: AppTheme.muted))),
     ]);
   }

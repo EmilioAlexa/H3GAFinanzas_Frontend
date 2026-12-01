@@ -107,7 +107,8 @@ void main() {
     await tester.tap(destination);
     await tester.pumpAndSettle();
     expect(
-        find.text('Empresa\nRemanente\n\$15.00 MXN\n04/04/2025 – 23/05/2025'),
+        find.text(
+            'Empresa\n\$15.00 MXN\n100% del total\n04/04/2025 – 23/05/2025'),
         findsOneWidget);
     expect(api.requests, hasLength(3));
 

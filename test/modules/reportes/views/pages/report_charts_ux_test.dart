@@ -191,7 +191,7 @@ void main() {
   });
 
   testWidgets(
-      'destination resources preserve amounts and server percentages without operation counts',
+      'destination resources group beneficiaries and derive shares from the global total',
       (tester) async {
     await _mount(
         tester,
@@ -207,15 +207,77 @@ void main() {
                   title: 'IMSS',
                   amount: Decimal.fromInt(60),
                   percentage: Decimal.fromInt(30)),
-              ReportRowModel(title: 'Asesor', amount: Decimal.fromInt(40)),
+              ReportRowModel(
+                  title: 'Asesor',
+                  amount: Decimal.fromInt(25),
+                  subtitle: 'Persona uno'),
+              ReportRowModel(
+                  title: 'Asesor',
+                  amount: Decimal.fromInt(15),
+                  subtitle: 'Persona dos'),
             ]));
     expect(
         find.text('Remanente que corresponde a la empresa.'), findsOneWidget);
     expect(find.textContaining('modalidades compatibles'), findsOneWidget);
     expect(find.text(r'$100.00 MXN  ·  50%'), findsOneWidget);
-    expect(find.text('Participación porcentual no disponible'), findsOneWidget);
+    expect(find.text(r'$40.00 MXN  ·  20%'), findsOneWidget);
+    expect(find.text('Asesor'), findsOneWidget);
+    expect(find.textContaining('Persona uno'), findsNothing);
+    expect(find.textContaining('Persona dos'), findsNothing);
+    expect(find.byType(BarChart), findsNWidgets(3));
+    final amounts = tester
+        .widgetList<BarChart>(find.byType(BarChart))
+        .map((chart) => chart.data.barGroups.single.barRods.single.toY);
+    expect(amounts, [100, 60, 40]);
+    await tester.tap(find.text('Asesor'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text(
+            'Asesor\n\$40.00 MXN\n20% del total\n06/11/2026 – 12/11/2026'),
+        findsOneWidget);
     expect(find.textContaining('contratos'), findsNothing);
     expect(find.textContaining('ventas'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+      'destination totals and selected details refresh with the applied period',
+      (tester) async {
+    final oldRows = [
+      ReportRowModel(
+          title: 'Asesor',
+          amount: Decimal.fromInt(100),
+          subtitle: 'Nombre privado')
+    ];
+    await _mount(
+        tester,
+        ReportDistributionChart(
+            rows: oldRows,
+            filters: _filters,
+            expectedTotal: Decimal.fromInt(100)));
+    await tester.tap(find.text('Asesor'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('06/11/2026 – 12/11/2026'), findsOneWidget);
+    final next = _filters.copyWith(
+        from: DateTime(2026, 11, 13), to: DateTime(2026, 11, 19));
+    await _mount(
+        tester,
+        ReportDistributionChart(
+            filters: next,
+            expectedTotal: Decimal.fromInt(40),
+            rows: [
+              ReportRowModel(title: 'Asesor', amount: Decimal.fromInt(10)),
+              ReportRowModel(title: 'Asesor', amount: Decimal.fromInt(10)),
+              ReportRowModel(title: 'Empresa', amount: Decimal.fromInt(20)),
+            ]));
+    expect(find.textContaining('06/11/2026 – 12/11/2026'), findsNothing);
+    expect(find.text(r'$20.00 MXN  ·  50%'), findsNWidgets(2));
+    await tester.tap(find.text('Asesor'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text(
+            'Asesor\n\$20.00 MXN\n50% del total\n13/11/2026 – 19/11/2026'),
+        findsOneWidget);
+    expect(find.textContaining('Nombre privado'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

@@ -837,8 +837,8 @@ Widget _commissionStrip(BuildContext context, ReportDataModel report,
     _panel(
       context,
       title: 'Distribución de recursos por destino',
-      subtitle: 'Reparto de comisiones y recursos de pagos validados. '
-          'Importe distribuido ${MoneyFormatter.format(report.total)} MXN · '
+      subtitle: 'Resumen global del período, agrupado por destino. '
+          '${MoneyFormatter.format(report.total)} MXN distribuidos en comisiones y recursos de pagos validados · '
           '${MoneyFormatter.formatDate(filters.from)} – ${MoneyFormatter.formatDate(filters.to)}',
       child: ReportDistributionChart(
           rows: report.rows, filters: filters, expectedTotal: report.total),
