@@ -74,7 +74,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   Widget _body(BuildContext context, WidgetRef ref, AuthSessionModel session,
       PagoModel payment) {
     final initial = _isInitial(payment.estado);
-    final awaitingAdmin = payment.estado == 'Pendiente de autorización';
+    final awaitingAdmin = payment.estado == 'por autorizar';
     final canFinancialReview =
         session.role == UserRole.administradorFinanciero && initial;
     final canAdminReview =
@@ -384,7 +384,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   Widget _stateHistory(BuildContext context, PagoModel payment) {
     const states = [
       'Pendiente de revisión financiera',
-      'Pendiente de autorización',
+      'por autorizar',
       'Validado',
     ];
     final activeIndex = _stateIndex(payment.estado);
@@ -559,7 +559,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
               rejecting
                   ? 'La decisión quedará registrada en el historial del pago.'
                   : sending
-                      ? 'El pago pasará a Pendiente de autorización.'
+                      ? 'El pago pasará a por autorizar.'
                       : 'El pago quedará como Validado.',
             ),
             const SizedBox(height: AppTheme.space3),
@@ -644,7 +644,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
 
   int _stateIndex(String status) => switch (status) {
         'Por revisar' || 'Pendiente de revisión financiera' => 0,
-        'Pendiente de autorización' => 1,
+        'por autorizar' => 1,
         'Validado' => 2,
         _ => -1,
       };

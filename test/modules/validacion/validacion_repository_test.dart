@@ -15,7 +15,7 @@ void main() {
       actor: 'Admin financiero demo',
     );
 
-    expect(updated.estado, 'Pendiente de autorización');
+    expect(updated.estado, 'por autorizar');
     expect(updated.historial.last, contains('Evidencia revisada'));
     expect(
       () => repository.changeReviewStateDemo(

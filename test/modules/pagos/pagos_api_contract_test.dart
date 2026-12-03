@@ -182,7 +182,7 @@ void main() {
         ['rechazar', 'validar']);
     final waiting = PagoModel.fromJson({
       ...payment,
-      'estados_pago': {'nombre': 'Pendiente de autorización'}
+      'estados_pago': {'nombre': 'por autorizar'}
     });
     expect(paymentReviewActions(waiting, UserRole.administradorFinanciero),
         isEmpty);

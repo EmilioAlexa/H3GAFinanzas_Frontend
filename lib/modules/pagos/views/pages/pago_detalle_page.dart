@@ -222,7 +222,7 @@ class PagoDetallePage extends ConsumerWidget {
   Widget _stateHistory(BuildContext context, PagoModel payment) {
     const states = [
       'Pendiente de revisión financiera',
-      'Pendiente de autorización',
+      'por autorizar',
       'Validado',
     ];
     final activeIndex = _stateIndex(payment.estado);
@@ -375,7 +375,7 @@ class PagoDetallePage extends ConsumerWidget {
 
   int _stateIndex(String status) => switch (status) {
         'Por revisar' || 'Pendiente de revisión financiera' => 0,
-        'Pendiente de autorización' => 1,
+        'por autorizar' => 1,
         'Validado' => 2,
         _ => -1,
       };

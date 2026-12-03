@@ -198,7 +198,7 @@ class PagosRepository {
     }
     if (role == UserRole.administrador &&
         payment.estado != 'Por revisar' &&
-        payment.estado != 'Pendiente de autorización') {
+        payment.estado != 'por autorizar') {
       throw StateError(
           'El pago no está disponible para una decisión administrativa.');
     }
@@ -224,7 +224,7 @@ class PagosRepository {
 
     final (nextId, nextStatus) = switch (action) {
       'rechazar' => (5, 'Rechazado'),
-      'enviar_a_autorizacion' => (4, 'Pendiente de autorización'),
+      'enviar_a_autorizacion' => (4, 'por autorizar'),
       _ => (3, 'Validado'),
     };
     final note = comment.trim().isEmpty ? '' : ' · ${comment.trim()}';

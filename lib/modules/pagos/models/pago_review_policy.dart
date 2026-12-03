@@ -11,7 +11,7 @@ List<String> paymentReviewActions(PagoModel payment, UserRole role) {
     ];
   }
   if (role == UserRole.administrador &&
-      (initial || payment.estado == 'Pendiente de autorización')) {
+      (initial || payment.estado == 'por autorizar')) {
     return ['rechazar', if (payment.hasEvidenceForApproval) 'validar'];
   }
   return [];

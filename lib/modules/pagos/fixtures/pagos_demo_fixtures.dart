@@ -139,7 +139,7 @@ abstract final class PagosDemoFixtures {
       formaPagoId: 1,
       formaPago: 'Transferencia',
       estadoPagoId: 4,
-      estado: 'Pendiente de autorización',
+      estado: 'por autorizar',
       monto: Decimal.parse('78500'),
       fechaPago: DateTime(2025, 5, 6),
       numeroPago: 1,

@@ -87,7 +87,7 @@ class _ValidacionPageState extends ConsumerState<ValidacionPage> {
             payment.estado == 'Pendiente de revisión financiera'))
         .length;
     final waiting = payments
-        .where((payment) => payment.estado == 'Pendiente de autorización')
+        .where((payment) => payment.estado == 'por autorizar')
         .length;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppTheme.space6),
@@ -128,7 +128,7 @@ class _ValidacionPageState extends ConsumerState<ValidacionPage> {
         .where((payment) => switch (currentStage) {
               'Pendientes' => (payment.estado == 'Por revisar' ||
                   payment.estado == 'Pendiente de revisión financiera'),
-              'Por autorizar' => payment.estado == 'Pendiente de autorización',
+              'Por autorizar' => payment.estado == 'por autorizar',
               'Concluidos' =>
                 payment.estado == 'Validado' || payment.estado == 'Rechazado',
               _ => true,
@@ -278,7 +278,7 @@ class _ValidacionPageState extends ConsumerState<ValidacionPage> {
         tone: switch (status) {
           'Validado' => AppBadgeTone.success,
           'Rechazado' => AppBadgeTone.danger,
-          'Pendiente de autorización' => AppBadgeTone.info,
+          'por autorizar' => AppBadgeTone.info,
           _ => AppBadgeTone.warning,
         },
       );
