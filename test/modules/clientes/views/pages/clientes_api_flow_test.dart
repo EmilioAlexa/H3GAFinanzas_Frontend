@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -13,6 +13,321 @@ import 'package:h3ga_finanzas/modules/auth/auth.dart';
 import 'package:h3ga_finanzas/modules/clientes/clientes.dart';
 
 void main() {
+  for (final role in UserRole.values) {
+    testWidgets('CURP and assigned relations display for ${role.name}',
+        (tester) async {
+      final adapter = _ClientesAdapter();
+      adapter.records.first['curp'] = 'LODM800101MQRPRR09';
+      final router = await _mount(tester, role, adapter);
+      expect(find.text('LODM800101MQRPRR09'), findsOneWidget);
+      expect(find.text('Sara Díaz'), findsOneWidget);
+      expect(find.text('APD, Modalidad 40'), findsOneWidget);
+      expect(adapter.requests, hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+      router.dispose();
+    });
+  }
+
+  for (final role in [
+    UserRole.administrador,
+    UserRole.administradorFinanciero
+  ]) {
+    testWidgets('${role.name} can select an active advisor at registration',
+        (tester) async {
+      final adapter = _ClientesAdapter();
+      final router = await _mount(tester, role, adapter);
+      await tester.tap(find.text('Registrar cliente'));
+      await tester.pumpAndSettle();
+      await _fillRegistrationModal(tester);
+      await _chooseAdvisor(tester);
+      await tester.ensureVisible(find.text('Guardar'));
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      final write = adapter.requests.singleWhere((r) => r.method == 'POST');
+      expect(write.data, containsPair('asesor_id', 'advisor-2'));
+      expect(find.text('Clara Ríos'), findsOneWidget);
+      expect(adapter.listRequests, 2);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      router.dispose();
+    });
+  }
+
+  testWidgets('financial role uses the full original editing form',
+      (tester) async {
+    final adapter = _ClientesAdapter()
+      ..detailOverrides = {
+        ..._fullDetail,
+        'asesor_id': null,
+        'usuarios': null,
+        '_count': {'contratos': 0}
+      };
+    final router =
+        await _mount(tester, UserRole.administradorFinanciero, adapter);
+    await tester.tap(find.byTooltip('Acciones de Ana López'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editar cliente'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<TextFormField>(
+                find.widgetWithText(TextFormField, 'Nombre *'))
+            .enabled,
+        isTrue);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nombre *'), 'Nombre financiero');
+    await tester.ensureVisible(find.widgetWithText(TextFormField, 'Dirección'));
+    await tester.enterText(find.widgetWithText(TextFormField, 'Dirección'),
+        'Dirección financiera');
+    await _chooseAdvisor(tester);
+    await tester.ensureVisible(find.text('Guardar'));
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final write = adapter.requests.singleWhere((r) => r.method == 'PATCH');
+    expect(write.path, '/clientes/client-1');
+    expect(write.data, containsPair('asesor_id', 'advisor-2'));
+    expect(write.data, containsPair('nombre', 'Nombre financiero'));
+    expect(write.data, containsPair('domicilio', 'Dirección financiera'));
+    expect(find.text('Reintentar carga de asesores'), findsNothing);
+    expect(find.text('Clara Ríos'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  testWidgets(
+      'contracts disable advisor editing while preserving the rest of the form',
+      (tester) async {
+    final adapter = _ClientesAdapter()
+      ..detailOverrides = {
+        ..._fullDetail,
+        '_count': {'contratos': 1}
+      };
+    final router = await _mount(tester, UserRole.administrador, adapter);
+    await _openEditModal(tester);
+    final dropdown = find.byType(DropdownButtonFormField<String>);
+    expect(tester.widget<DropdownButtonFormField<String>>(dropdown).onChanged,
+        isNull);
+    expect(
+        find.textContaining('El asesor no puede modificarse'), findsOneWidget);
+    expect(find.text('Sara Díaz'), findsWidgets);
+    expect(adapter.requests.where((r) => r.path.endsWith('asesores-activos')),
+        isEmpty);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nombre *'), 'Ana María');
+    await tester.ensureVisible(find.text('Guardar'));
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final write = adapter.requests.singleWhere((r) => r.method == 'PATCH');
+    expect(write.data, containsPair('nombre', 'Ana María'));
+    expect(write.data, isNot(contains('asesor_id')));
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  testWidgets('409 locks the advisor selector and retains typed client data',
+      (tester) async {
+    final adapter = _ClientesAdapter()
+      ..conflictOnAdvisor = true
+      ..detailOverrides = {
+        ..._fullDetail,
+        '_count': {'contratos': 0}
+      };
+    final router = await _mount(tester, UserRole.administrador, adapter);
+    await _openEditModal(tester);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nombre *'), 'Ana María');
+    await _chooseAdvisor(tester);
+    await tester.ensureVisible(find.text('Guardar'));
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(
+        find.textContaining('No es posible cambiar el asesor'), findsOneWidget);
+    expect(find.text('Ana María'), findsOneWidget);
+    final dropdown = find.byType(DropdownButtonFormField<String>);
+    expect(tester.widget<DropdownButtonFormField<String>>(dropdown).onChanged,
+        isNull);
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final writes = adapter.requests.where((r) => r.method == 'PATCH').toList();
+    expect(writes.first.data, containsPair('asesor_id', 'advisor-2'));
+    expect(writes.last.data, isNot(contains('asesor_id')));
+    expect(find.text('Ana María López Pérez'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  testWidgets(
+      'summary uses all 37 clients before pagination, search and filters',
+      (tester) async {
+    final adapter = _ClientesAdapter();
+    adapter.records
+      ..clear()
+      ..addAll(List.generate(
+          37,
+          (index) => <String, dynamic>{
+                'id': 'client-$index',
+                'nombre': 'Persona $index',
+                'apellido_paterno': 'Prueba',
+                'pausado': index >= 32,
+                'usuarios': null,
+                'contratos': <Map<String, dynamic>>[],
+              }));
+    final router = await _mount(tester, UserRole.administrador, adapter);
+    expect(find.text('37 clientes'), findsOneWidget);
+    expect(find.text('32 activos'), findsOneWidget);
+    expect(find.text('18 en seguimiento'), findsNothing);
+    expect(find.text('Mostrando 1–5 de 37 clientes'), findsOneWidget);
+    expect(find.text('1 de 8'), findsOneWidget);
+    await tester.tap(find.byTooltip('Página siguiente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mostrando 6–10 de 37 clientes'), findsOneWidget);
+    expect(find.text('32 activos'), findsOneWidget);
+    await tester.enterText(
+        find.byKey(const Key('clientes-search')), 'Persona 36');
+    await tester.pumpAndSettle();
+    expect(find.text('Mostrando 1–1 de 1 clientes'), findsOneWidget);
+    expect(find.text('37 clientes'), findsOneWidget);
+    expect(find.text('32 activos'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('clientes-search')), '');
+    await tester.tap(find.text('Filtros'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Todos los estados'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pausado').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Mostrando 1–5 de 5 clientes'), findsOneWidget);
+    expect(find.text('37 clientes'), findsOneWidget);
+    expect(find.text('32 activos'), findsOneWidget);
+    expect(adapter.listRequests, 1);
+    expect(
+        adapter.requests
+            .every((r) => r.method == 'GET' && r.path == '/clientes'),
+        isTrue);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  testWidgets('provided CURP stays above phone using original typography',
+      (tester) async {
+    final adapter = _ClientesAdapter();
+    adapter.records.first
+        .addAll({'curp': 'LODM800101MQRPRR09', 'telefono': '9981234567'});
+    final router = await _mount(tester, UserRole.administrador, adapter);
+    final curp = find.text('LODM800101MQRPRR09');
+    final phone = find.text('9981234567');
+    expect(curp, findsOneWidget);
+    expect(phone, findsOneWidget);
+    expect(tester.getRect(curp).bottom,
+        lessThanOrEqualTo(tester.getRect(phone).top));
+    expect(tester.widget<Text>(curp).style?.fontWeight, FontWeight.w700);
+    expect(find.text('Sara Díaz'), findsOneWidget);
+    expect(find.text('APD, Modalidad 40'), findsOneWidget);
+    expect(adapter.listRequests, 1);
+    expect(adapter.requests, hasLength(1));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  testWidgets('omitted, blank and technical contact values remain neutral',
+      (tester) async {
+    final adapter = _ClientesAdapter();
+    adapter.records.first.addAll({
+      'curp': 'd1352972-caae-4453-ab3e-7f217ea81110',
+      'telefono': '  ',
+      'usuarios': null,
+      'asesor_id': 'technical-advisor-id',
+      'contratos': <Map<String, dynamic>>[],
+    });
+    final router = await _mount(tester, UserRole.administrador, adapter);
+    expect(find.text('CURP no registrada'), findsOneWidget);
+    expect(find.text('Teléfono no disponible'), findsOneWidget);
+    expect(find.text('d1352972-caae-4453-ab3e-7f217ea81110'), findsNothing);
+    expect(find.text('technical-advisor-id'), findsNothing);
+    expect(find.text('Sara Díaz'), findsNothing);
+    expect(find.text('APD, Modalidad 40'), findsNothing);
+    expect(adapter.requests, hasLength(1));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  testWidgets('unknown status never becomes active and empty list counts zero',
+      (tester) async {
+    final adapter = _ClientesAdapter();
+    adapter.records.first.remove('pausado');
+    final router = await _mount(tester, UserRole.administrador, adapter);
+    expect(find.text('Activos no disponibles'), findsOneWidget);
+    expect(find.text('Activo'), findsNothing);
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(ClientesPage)));
+    adapter.records.clear();
+    await tester.runAsync(() => container
+        .read(clientesControllerProvider(UserRole.administrador).notifier)
+        .load());
+    await tester.pumpAndSettle();
+    expect(find.text('0 clientes'), findsOneWidget);
+    expect(find.text('0 activos'), findsOneWidget);
+    expect(find.text('Sin clientes para mostrar'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  testWidgets('active summary follows existing refresh after state changes',
+      (tester) async {
+    final adapter = _ClientesAdapter();
+    final router = await _mount(tester, UserRole.administrador, adapter);
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(ClientesPage)));
+    expect(find.text('1 activos'), findsOneWidget);
+    adapter.records.first['pausado'] = true;
+    await tester.runAsync(() => container
+        .read(clientesControllerProvider(UserRole.administrador).notifier)
+        .load());
+    await tester.pumpAndSettle();
+    expect(find.text('0 activos'), findsOneWidget);
+    expect(find.text('Pausado'), findsOneWidget);
+    adapter.records.first['pausado'] = false;
+    await tester.runAsync(() => container
+        .read(clientesControllerProvider(UserRole.administrador).notifier)
+        .load());
+    await tester.pumpAndSettle();
+    expect(find.text('1 activos'), findsOneWidget);
+    expect(find.text('Activo'), findsOneWidget);
+    expect(adapter.requests.every((r) => r.method == 'GET'), isTrue);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  });
+
+  for (final width in [390.0, 768.0, 1366.0, 1440.0, 1920.0]) {
+    testWidgets('real directory with neutral contacts fits Windows at $width',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        final adapter = _ClientesAdapter();
+        final router = await _mount(tester, UserRole.administrador, adapter,
+            size: Size(width, 1100));
+        expect(find.text('1 activos'), findsOneWidget);
+        expect(find.text('CURP no registrada'),
+            width >= 1024 || width < 600 ? findsOneWidget : findsNothing);
+        expect(find.text('Teléfono no disponible'),
+            width >= 1024 ? findsOneWidget : findsNothing);
+        expect(find.text('Registrar cliente'), findsOneWidget);
+        expect(adapter.requests, hasLength(1));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        router.dispose();
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
   for (final role in [UserRole.administrador, UserRole.asesor]) {
     testWidgets('${role.name} edits through original modal without navigation',
         (tester) async {
@@ -223,7 +538,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsOneWidget);
       expect(find.text('Nuevo cliente'), findsNothing);
-      expect(find.text(role == UserRole.asesor ? 'Usuario' : 'No asignado'),
+      expect(
+          find.text(
+              role == UserRole.asesor ? 'Usuario' : 'Sin asesor asignado'),
           findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, '/clientes');
       await _fillRegistrationModal(tester);
@@ -363,6 +680,15 @@ Future<void> _openEditModal(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _chooseAdvisor(WidgetTester tester) async {
+  final dropdown = find.byType(DropdownButtonFormField<String>);
+  await tester.ensureVisible(dropdown);
+  await tester.tap(dropdown);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Clara Ríos').last);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _fillRegistrationModal(WidgetTester tester) async {
   for (final entry in {
     'Nombre *': 'Lucía',
@@ -434,6 +760,7 @@ class _ClientesAdapter implements HttpClientAdapter {
   var rejectCreate = false;
   var rejectUpdate = false;
   var rejectDetail = false;
+  var conflictOnAdvisor = false;
   Map<String, dynamic> detailOverrides = {};
   final records = <Map<String, dynamic>>[
     {
@@ -467,18 +794,43 @@ class _ClientesAdapter implements HttpClientAdapter {
         status = 400;
       } else {
         final input = Map<String, dynamic>.from(options.data as Map);
-        body = {'id': 'client-2', ...input, 'pausado': false};
+        body = {
+          'id': 'client-2',
+          ...input,
+          'pausado': false,
+          if (input['asesor_id'] == 'advisor-2')
+            'usuarios': {'nombre': 'Clara', 'apellido_paterno': 'Ríos'},
+        };
         records.add(Map<String, dynamic>.from(body as Map));
         status = 201;
       }
     } else if (options.method == 'PATCH') {
-      if (rejectUpdate) {
+      final input = Map<String, dynamic>.from(options.data as Map);
+      if (conflictOnAdvisor && input.containsKey('asesor_id')) {
+        body = {
+          'codigo': 'CLIENTE_CON_CONTRATOS',
+          'message':
+              'No es posible cambiar el asesor porque el cliente ya tiene contratos asociados',
+        };
+        status = 409;
+      } else if (rejectUpdate) {
         body = {'message': 'No se pudo guardar'};
         status = 400;
       } else {
-        records.first.addAll(Map<String, dynamic>.from(options.data as Map));
+        records.first.addAll(input);
+        if (input['asesor_id'] == 'advisor-2') {
+          records.first['usuarios'] = {
+            'nombre': 'Clara',
+            'apellido_paterno': 'Ríos'
+          };
+        }
         body = records.first;
       }
+    } else if (options.path == '/clientes/asesores-activos') {
+      body = [
+        {'id': 'advisor-1', 'nombre': 'Sara', 'apellido_paterno': 'Díaz'},
+        {'id': 'advisor-2', 'nombre': 'Clara', 'apellido_paterno': 'Ríos'},
+      ];
     } else if (options.path == '/clientes') {
       listRequests++;
       body = {

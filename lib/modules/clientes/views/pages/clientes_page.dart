@@ -24,6 +24,7 @@ import '../../../usuarios/repositories/usuarios_repository.dart';
 import '../../controllers/clientes_controller.dart';
 import '../../models/cliente_model.dart';
 import '../../repositories/clientes_repository.dart';
+import '../widgets/cliente_asesor_field.dart';
 
 class ClientesPage extends ConsumerStatefulWidget {
   const ClientesPage({super.key});
@@ -157,7 +158,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                       ),
                   ],
                 ),
-                _summary(context, clients.length, usingRealData),
+                _summary(context, clients, usingRealData),
                 const SizedBox(height: AppTheme.space4),
                 _listPanel(
                   context,
@@ -193,19 +194,30 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
     }).toList();
   }
 
-  Widget _summary(BuildContext context, int clientCount, bool usingRealData) {
+  Widget _summary(
+      BuildContext context, List<ClienteModel> clients, bool usingRealData) {
+    // The repository loads every authorized API page before local pagination.
+    final completeStatus = clients.every((client) => client.pausado != null);
+    final activeCount =
+        clients.where((client) => client.pausado == false).length;
     return Wrap(
       spacing: AppTheme.space5,
       runSpacing: AppTheme.space2,
       children: [
         Text.rich(
           TextSpan(
-            text: '${usingRealData ? clientCount : 326} ',
+            text: '${usingRealData ? clients.length : 326} ',
             style: const TextStyle(fontWeight: FontWeight.w700),
             children: const [TextSpan(text: 'clientes')],
           ),
         ),
-        if (!usingRealData)
+        if (usingRealData)
+          _summaryLabel(
+            context,
+            completeStatus ? '$activeCount activos' : 'Activos no disponibles',
+            completeStatus ? AppTheme.successBase : AppTheme.muted,
+          )
+        else
           _summaryLabel(context, '284 activos', AppTheme.successBase),
         if (!usingRealData)
           _summaryLabel(context, '18 en seguimiento', AppTheme.warningBase),
@@ -271,7 +283,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                     flex: 2,
                     showOnMedium: false,
                     value: (client) => Text(
-                      _clientAdvisor(client) ?? '—',
+                      _clientAdvisor(client) ?? _missingAdvisor,
                     ),
                   ),
                   AppDataColumn<ClienteModel>(
@@ -280,7 +292,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                     showOnMedium: false,
                     value: (client) => Text(
                       _clientServices(client).isEmpty
-                          ? '—'
+                          ? _missingService
                           : _clientServices(client).join(', '),
                     ),
                   ),
@@ -438,18 +450,25 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
   Widget _contactCell(BuildContext context, ClienteModel client) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (client.curp != null)
-            Text(
-              client.curp!,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          if (client.telefono != null)
-            Text(
-              client.telefono!,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+          Text(
+            _contactValue(client.curp, 'CURP no registrada'),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          Text(
+            _contactValue(client.telefono, 'Teléfono no disponible'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ],
       );
+
+  String _contactValue(String? value, String unavailable) {
+    final text = value?.trim() ?? '';
+    final uuid = RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+      caseSensitive: false,
+    );
+    return text.isEmpty || uuid.hasMatch(text) ? unavailable : text;
+  }
 
   Widget _clientCard(
     BuildContext context,
@@ -485,15 +504,18 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
               ],
             ),
             const SizedBox(height: AppTheme.space3),
+            if (!AppEnv.demoMode && client.demoMetadata == null)
+              _detailLine(
+                  'CURP', _contactValue(client.curp, 'CURP no registrada')),
             if (client.telefono != null)
               _detailLine('Teléfono', client.telefono!),
             if (client.correoElectronico != null)
               _detailLine('Correo', client.correoElectronico!),
-            _detailLine('Asesor', _clientAdvisor(client) ?? '—'),
+            _detailLine('Asesor', _clientAdvisor(client) ?? _missingAdvisor),
             _detailLine(
                 'Servicio',
                 _clientServices(client).isEmpty
-                    ? '—'
+                    ? _missingService
                     : _clientServices(client).join(', ')),
             Align(
               alignment: Alignment.centerRight,
@@ -526,6 +548,11 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
 
   String? _clientAdvisor(ClienteModel client) =>
       AppEnv.demoMode ? client.demoMetadata?.advisorName : client.asesorNombre;
+
+  String get _missingAdvisor => AppEnv.demoMode ? '—' : 'Sin asesor asignado';
+
+  String get _missingService =>
+      AppEnv.demoMode ? '—' : 'Sin servicio contratado';
 
   String? _clientStatus(ClienteModel client) =>
       AppEnv.demoMode ? client.demoMetadata?.status : client.estadoOperativo;
@@ -594,7 +621,9 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
             value: _ClientAction.view,
             child: Text('Ver cliente'),
           ),
-          if (role == UserRole.administrador || role == UserRole.asesor)
+          if (role == UserRole.administrador ||
+              role == UserRole.asesor ||
+              (!AppEnv.demoMode && role == UserRole.administradorFinanciero))
             const PopupMenuItem(
               value: _ClientAction.edit,
               child: Text('Editar cliente'),
@@ -722,9 +751,14 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
     if (mode == _ClientDialogMode.create && !_canRegister(role)) return;
     final realCreate = !AppEnv.demoMode && mode == _ClientDialogMode.create;
     final realEdit = !AppEnv.demoMode && mode == _ClientDialogMode.edit;
+    final administrativeAssignment =
+        (realCreate || realEdit) && role != UserRole.asesor;
+    var advisorBlocked = (client?.cantidadContratos ?? 0) > 0;
+    final contractsUnknown = realEdit && client?.cantidadContratos == null;
     final session = ref.read(authControllerProvider).valueOrNull;
     final canEdit = client == null ||
         role == UserRole.administrador ||
+        role == UserRole.administradorFinanciero ||
         (role == UserRole.asesor &&
             (!AppEnv.demoMode ||
                 (client.demoMetadata?.assignedToCurrentAdvisor ?? false)));
@@ -826,13 +860,21 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                                   ref.read(clientesRepositoryProvider);
                               if (realEdit) {
                                 await repository.update(input,
-                                    includeOptionalFields: true);
+                                    includeOptionalFields: true,
+                                    changeAdvisor: administrativeAssignment &&
+                                        !advisorBlocked &&
+                                        !contractsUnknown &&
+                                        advisorId != client?.asesorId,
+                                    asesorId: advisorId);
                                 if (mounted) {
                                   ref.invalidate(clienteDetalleProvider(
                                       (id: input.id, role: role)));
                                 }
                               } else {
-                                await repository.create(input);
+                                await repository.create(input,
+                                    asesorId: administrativeAssignment
+                                        ? advisorId
+                                        : null);
                               }
                             } catch (error) {
                               if (!dialogContext.mounted) return;
@@ -843,6 +885,11 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                                   data is Map ? data['message'] : null;
                               setDialogState(() {
                                 saving = false;
+                                if (data is Map &&
+                                    data['codigo'] == 'CLIENTE_CON_CONTRATOS') {
+                                  advisorBlocked = true;
+                                  advisorId = client?.asesorId;
+                                }
                                 saveError = message is List
                                     ? message.join('\n')
                                     : message is String
@@ -1013,38 +1060,51 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
                           (value) => nacimiento = value),
                       SizedBox(
                         width: width,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: advisorId,
-                          isExpanded: true,
-                          decoration:
-                              const InputDecoration(labelText: 'Asesor *'),
-                          hint: !AppEnv.demoMode && advisorId == null
-                              ? const Text('No asignado')
-                              : null,
-                          items: !AppEnv.demoMode
-                              ? [
-                                  if (advisorId != null)
-                                    DropdownMenuItem(
-                                        value: advisorId,
-                                        child: Text(realEdit
-                                            ? (client?.asesorNombre ??
-                                                advisorLabel ??
-                                                (role == UserRole.asesor
-                                                    ? session?.name
-                                                    : null) ??
-                                                '—')
-                                            : session?.name ?? '—'))
-                                ]
-                              : advisorItems,
-                          onChanged: readOnly || !AppEnv.demoMode
-                              ? null
-                              : (value) => advisorId = value,
-                          validator: (value) => !AppEnv.demoMode
-                              ? null
-                              : value == null
-                                  ? 'Selecciona un asesor'
-                                  : null,
-                        ),
+                        child: administrativeAssignment
+                            ? ClienteAsesorField(
+                                key: ValueKey(advisorBlocked),
+                                initialId: client?.asesorId,
+                                currentName:
+                                    client?.asesorNombre ?? advisorLabel,
+                                label: 'Asesor',
+                                blocked: advisorBlocked,
+                                contractsUnknown: contractsUnknown,
+                                busy: saving,
+                                onChanged: (id) =>
+                                    setDialogState(() => advisorId = id),
+                              )
+                            : DropdownButtonFormField<String>(
+                                initialValue: advisorId,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                    labelText: 'Asesor *'),
+                                hint: !AppEnv.demoMode && advisorId == null
+                                    ? const Text('No asignado')
+                                    : null,
+                                items: !AppEnv.demoMode
+                                    ? [
+                                        if (advisorId != null)
+                                          DropdownMenuItem(
+                                              value: advisorId,
+                                              child: Text(realEdit
+                                                  ? (client?.asesorNombre ??
+                                                      advisorLabel ??
+                                                      (role == UserRole.asesor
+                                                          ? session?.name
+                                                          : null) ??
+                                                      '—')
+                                                  : session?.name ?? '—'))
+                                      ]
+                                    : advisorItems,
+                                onChanged: readOnly || !AppEnv.demoMode
+                                    ? null
+                                    : (value) => advisorId = value,
+                                validator: (value) => !AppEnv.demoMode
+                                    ? null
+                                    : value == null
+                                        ? 'Selecciona un asesor'
+                                        : null,
+                              ),
                       ),
                       field(
                           'Dirección', direccion, (value) => direccion = value,

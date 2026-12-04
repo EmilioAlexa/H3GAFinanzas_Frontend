@@ -14,6 +14,7 @@ import '../../../auth/auth.dart';
 import '../../controllers/clientes_controller.dart';
 import '../../models/cliente_model.dart';
 import '../../repositories/clientes_repository.dart';
+import '../widgets/cliente_asesor_field.dart';
 
 class ClienteFormPage extends ConsumerWidget {
   const ClienteFormPage({this.clienteId, super.key});
@@ -42,6 +43,7 @@ class ClienteFormPage extends ConsumerWidget {
           final canCreate = clienteId == null && _canRegister(session.role);
           final canEdit = clienteId != null &&
               (session.role == UserRole.administrador ||
+                  session.role == UserRole.administradorFinanciero ||
                   session.role == UserRole.asesor);
           if (!canCreate && !canEdit) {
             return const AppStatePanel(
@@ -109,6 +111,7 @@ class ClienteFormPage extends ConsumerWidget {
             final canCreate = clienteId == null && _canRegister(session.role);
             final canEdit = client != null &&
                 (session.role == UserRole.administrador ||
+                    session.role == UserRole.administradorFinanciero ||
                     (session.role == UserRole.asesor &&
                         (client.demoMetadata?.assignedToCurrentAdvisor ??
                             false)));
@@ -117,7 +120,7 @@ class ClienteFormPage extends ConsumerWidget {
                 icon: Icons.lock_outline,
                 title: 'No tienes permiso para esta acción',
                 message:
-                    'El registro está disponible para asesor, administrador y administrador financiero; la edición para administrador o asesor asignado.',
+                    'El registro y edición están disponibles para administración y para el asesor dentro de sus clientes autorizados.',
               );
             }
 
@@ -149,288 +152,363 @@ class ClienteFormPage extends ConsumerWidget {
     var curp = client?.curp ?? '';
     var rfc = client?.rfc ?? '';
     final editing = client != null;
+    final canAssignAdvisor = !AppEnv.demoMode && role != UserRole.asesor;
+    var advisorId = client?.asesorId;
+    var advisorBlocked = (client?.cantidadContratos ?? 0) > 0;
+    final contractsUnknown = editing && client.cantidadContratos == null;
     var saving = false;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = Responsive.of(context) == WindowSizeClass.compacto;
-        final contentWidth = constraints.maxWidth.clamp(0, 880).toDouble();
-        final fieldWidth =
-            compact ? contentWidth : (contentWidth - AppTheme.space4) / 2;
+    return StatefulBuilder(
+        builder: (context, setFormState) => LayoutBuilder(
+              builder: (context, constraints) {
+                final compact =
+                    Responsive.of(context) == WindowSizeClass.compacto;
+                final contentWidth =
+                    constraints.maxWidth.clamp(0, 880).toDouble();
+                final fieldWidth = compact
+                    ? contentWidth
+                    : (contentWidth - AppTheme.space4) / 2;
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(AppTheme.space6),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 880),
-              child: Form(
-                key: formKey,
-                autovalidateMode: AutovalidateMode.onUserInteraction,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    AppPageHeader(
-                      eyebrow: editing ? 'Directorio · edición' : 'Directorio',
-                      title: editing ? 'Editar cliente' : 'Nuevo cliente',
-                      description:
-                          'Completa únicamente los campos definidos por el API de Clientes.',
-                    ),
-                    const AppNotice(
-                      type: AppNoticeType.info,
-                      text: '',
-                    ),
-                    const SizedBox(height: AppTheme.space4),
-                    Container(
-                      padding: const EdgeInsets.all(AppTheme.space5),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surface,
-                        borderRadius: BorderRadius.circular(AppTheme.radius),
-                        border: Border.all(color: AppTheme.line),
-                        boxShadow: AppTheme.elevation,
-                      ),
-                      child: Wrap(
-                        spacing: AppTheme.space4,
-                        runSpacing: AppTheme.space3,
-                        children: [
-                          SizedBox(
-                            width: fieldWidth,
-                            child: TextFormField(
-                              initialValue: nombre,
-                              textCapitalization: TextCapitalization.words,
-                              textInputAction: TextInputAction.next,
-                              decoration:
-                                  const InputDecoration(labelText: 'Nombre *'),
-                              validator: _requiredValidator,
-                              onSaved: (value) => nombre = value!.trim(),
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(AppTheme.space6),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 880),
+                      child: Form(
+                        key: formKey,
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            AppPageHeader(
+                              eyebrow: editing
+                                  ? 'Directorio · edición'
+                                  : 'Directorio',
+                              title:
+                                  editing ? 'Editar cliente' : 'Nuevo cliente',
+                              description:
+                                  'Completa únicamente los campos definidos por el API de Clientes.',
                             ),
-                          ),
-                          SizedBox(
-                            width: fieldWidth,
-                            child: TextFormField(
-                              initialValue: apellidoPaterno,
-                              textCapitalization: TextCapitalization.words,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Apellido paterno *',
+                            const AppNotice(
+                              type: AppNoticeType.info,
+                              text: '',
+                            ),
+                            const SizedBox(height: AppTheme.space4),
+                            Container(
+                              padding: const EdgeInsets.all(AppTheme.space5),
+                              decoration: BoxDecoration(
+                                color: AppTheme.surface,
+                                borderRadius:
+                                    BorderRadius.circular(AppTheme.radius),
+                                border: Border.all(color: AppTheme.line),
+                                boxShadow: AppTheme.elevation,
                               ),
-                              validator: _requiredValidator,
-                              onSaved: (value) =>
-                                  apellidoPaterno = value!.trim(),
-                            ),
-                          ),
-                          SizedBox(
-                            width: fieldWidth,
-                            child: TextFormField(
-                              initialValue: apellidoMaterno,
-                              textCapitalization: TextCapitalization.words,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Apellido materno',
+                              child: Wrap(
+                                spacing: AppTheme.space4,
+                                runSpacing: AppTheme.space3,
+                                children: [
+                                  SizedBox(
+                                    width: fieldWidth,
+                                    child: TextFormField(
+                                      initialValue: nombre,
+                                      textCapitalization:
+                                          TextCapitalization.words,
+                                      textInputAction: TextInputAction.next,
+                                      decoration: const InputDecoration(
+                                          labelText: 'Nombre *'),
+                                      validator: _requiredValidator,
+                                      onSaved: (value) =>
+                                          nombre = value!.trim(),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: fieldWidth,
+                                    child: TextFormField(
+                                      initialValue: apellidoPaterno,
+                                      textCapitalization:
+                                          TextCapitalization.words,
+                                      textInputAction: TextInputAction.next,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Apellido paterno *',
+                                      ),
+                                      validator: _requiredValidator,
+                                      onSaved: (value) =>
+                                          apellidoPaterno = value!.trim(),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: fieldWidth,
+                                    child: TextFormField(
+                                      initialValue: apellidoMaterno,
+                                      textCapitalization:
+                                          TextCapitalization.words,
+                                      textInputAction: TextInputAction.next,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Apellido materno',
+                                      ),
+                                      onSaved: (value) =>
+                                          apellidoMaterno = value?.trim() ?? '',
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: fieldWidth,
+                                    child: TextFormField(
+                                      initialValue: telefono,
+                                      keyboardType: TextInputType.phone,
+                                      textInputAction: TextInputAction.next,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Teléfono',
+                                      ),
+                                      onSaved: (value) =>
+                                          telefono = value?.trim() ?? '',
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: fieldWidth,
+                                    child: TextFormField(
+                                      initialValue: correoElectronico,
+                                      keyboardType: TextInputType.emailAddress,
+                                      textInputAction: TextInputAction.next,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Correo electrónico',
+                                      ),
+                                      validator: _emailValidator,
+                                      onSaved: (value) => correoElectronico =
+                                          value?.trim() ?? '',
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: fieldWidth,
+                                    child: TextFormField(
+                                      initialValue: curp,
+                                      textCapitalization:
+                                          TextCapitalization.characters,
+                                      textInputAction: TextInputAction.next,
+                                      maxLength: 18,
+                                      decoration: const InputDecoration(
+                                        labelText: 'CURP',
+                                        helperText:
+                                            '18 caracteres si se captura',
+                                      ),
+                                      validator: _curpValidator,
+                                      onSaved: (value) => curp =
+                                          value?.trim().toUpperCase() ?? '',
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: fieldWidth,
+                                    child: TextFormField(
+                                      initialValue: rfc,
+                                      textCapitalization:
+                                          TextCapitalization.characters,
+                                      textInputAction: TextInputAction.done,
+                                      maxLength: 13,
+                                      decoration: const InputDecoration(
+                                        labelText: 'RFC',
+                                        helperText: 'Hasta 13 caracteres',
+                                      ),
+                                      validator: _rfcValidator,
+                                      onSaved: (value) => rfc =
+                                          value?.trim().toUpperCase() ?? '',
+                                    ),
+                                  ),
+                                ],
                               ),
-                              onSaved: (value) =>
-                                  apellidoMaterno = value?.trim() ?? '',
                             ),
-                          ),
-                          SizedBox(
-                            width: fieldWidth,
-                            child: TextFormField(
-                              initialValue: telefono,
-                              keyboardType: TextInputType.phone,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Teléfono',
+                            if (canAssignAdvisor) ...[
+                              const SizedBox(height: AppTheme.space4),
+                              ClienteAsesorField(
+                                key: ValueKey(advisorBlocked),
+                                initialId: client?.asesorId,
+                                currentName: client?.asesorNombre,
+                                blocked: advisorBlocked,
+                                contractsUnknown: contractsUnknown,
+                                onChanged: (id) => advisorId = id,
                               ),
-                              onSaved: (value) =>
-                                  telefono = value?.trim() ?? '',
+                            ],
+                            const SizedBox(height: AppTheme.space4),
+                            Wrap(
+                              alignment: WrapAlignment.end,
+                              spacing: AppTheme.space2,
+                              runSpacing: AppTheme.space2,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () => context.go(
+                                    editing
+                                        ? '/clientes/${client.id}'
+                                        : '/clientes',
+                                  ),
+                                  child: const Text('Cancelar'),
+                                ),
+                                StatefulBuilder(
+                                    builder: (context, setButtonState) =>
+                                        FilledButton.icon(
+                                          onPressed: saving
+                                              ? null
+                                              : () async {
+                                                  if (!formKey.currentState!
+                                                      .validate()) {
+                                                    return;
+                                                  }
+                                                  formKey.currentState!.save();
+                                                  if (!AppEnv.demoMode) {
+                                                    setButtonState(
+                                                        () => saving = true);
+                                                    try {
+                                                      final repository = ref.read(
+                                                          clientesRepositoryProvider);
+                                                      final input =
+                                                          ClienteModel(
+                                                        id: client?.id ?? '',
+                                                        nombre: nombre,
+                                                        apellidoPaterno:
+                                                            apellidoPaterno,
+                                                        apellidoMaterno:
+                                                            _nullable(
+                                                                apellidoMaterno),
+                                                        telefono:
+                                                            _nullable(telefono),
+                                                        correoElectronico:
+                                                            _nullable(
+                                                                correoElectronico),
+                                                        curp: _nullable(curp),
+                                                        rfc: _nullable(rfc),
+                                                      );
+                                                      final saved = editing
+                                                          ? await repository.update(
+                                                              input,
+                                                              changeAdvisor: canAssignAdvisor &&
+                                                                  !advisorBlocked &&
+                                                                  !contractsUnknown &&
+                                                                  advisorId !=
+                                                                      client
+                                                                          .asesorId,
+                                                              asesorId:
+                                                                  advisorId)
+                                                          : await repository.create(
+                                                              input,
+                                                              asesorId:
+                                                                  canAssignAdvisor
+                                                                      ? advisorId
+                                                                      : null);
+                                                      if (!context.mounted) {
+                                                        return;
+                                                      }
+                                                      ref.invalidate(
+                                                          clienteDetalleProvider((
+                                                        id: saved.id,
+                                                        role: role
+                                                      )));
+                                                      ref.invalidate(
+                                                          clientesControllerProvider(
+                                                              role));
+                                                      context.go(editing
+                                                          ? '/clientes/${saved.id}'
+                                                          : '/clientes');
+                                                    } catch (error) {
+                                                      if (!context.mounted) {
+                                                        return;
+                                                      }
+                                                      final data = error
+                                                              is DioException
+                                                          ? error.response?.data
+                                                          : null;
+                                                      final message =
+                                                          data is Map
+                                                              ? data['message']
+                                                              : null;
+                                                      if (data is Map &&
+                                                          data['codigo'] ==
+                                                              'CLIENTE_CON_CONTRATOS') {
+                                                        setFormState(() {
+                                                          advisorBlocked = true;
+                                                          advisorId =
+                                                              client?.asesorId;
+                                                        });
+                                                      }
+                                                      ScaffoldMessenger.of(
+                                                              context)
+                                                          .showSnackBar(
+                                                              SnackBar(
+                                                        content: Text(message
+                                                                is List
+                                                            ? message.join('\n')
+                                                            : message is String
+                                                                ? message
+                                                                : 'No se pudo guardar el cliente. Inténtalo de nuevo.'),
+                                                      ));
+                                                    } finally {
+                                                      if (context.mounted) {
+                                                        setButtonState(() =>
+                                                            saving = false);
+                                                      }
+                                                    }
+                                                    return;
+                                                  }
+                                                  final controller = ref.read(
+                                                    clientesControllerProvider(
+                                                            role)
+                                                        .notifier,
+                                                  );
+                                                  if (editing) {
+                                                    controller.updateDemo(
+                                                      ClienteModel(
+                                                        id: client.id,
+                                                        nombre: nombre,
+                                                        apellidoPaterno:
+                                                            apellidoPaterno,
+                                                        apellidoMaterno:
+                                                            _nullable(
+                                                                apellidoMaterno),
+                                                        telefono:
+                                                            _nullable(telefono),
+                                                        correoElectronico:
+                                                            _nullable(
+                                                                correoElectronico),
+                                                        curp: _nullable(curp),
+                                                        rfc: _nullable(rfc),
+                                                        demoMetadata:
+                                                            client.demoMetadata,
+                                                      ),
+                                                    );
+                                                    context.go(
+                                                        '/clientes/${client.id}');
+                                                  } else {
+                                                    final created =
+                                                        controller.createDemo(
+                                                      nombre: nombre,
+                                                      apellidoPaterno:
+                                                          apellidoPaterno,
+                                                      apellidoMaterno:
+                                                          _nullable(
+                                                              apellidoMaterno),
+                                                      telefono:
+                                                          _nullable(telefono),
+                                                      correoElectronico:
+                                                          _nullable(
+                                                              correoElectronico),
+                                                      curp: _nullable(curp),
+                                                      rfc: _nullable(rfc),
+                                                    );
+                                                    context.go(
+                                                        '/clientes/${created.id}');
+                                                  }
+                                                },
+                                          icon: const Icon(Icons.save_outlined),
+                                          label: Text(editing
+                                              ? 'Guardar cambios'
+                                              : 'Crear cliente'),
+                                        )),
+                              ],
                             ),
-                          ),
-                          SizedBox(
-                            width: fieldWidth,
-                            child: TextFormField(
-                              initialValue: correoElectronico,
-                              keyboardType: TextInputType.emailAddress,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Correo electrónico',
-                              ),
-                              validator: _emailValidator,
-                              onSaved: (value) =>
-                                  correoElectronico = value?.trim() ?? '',
-                            ),
-                          ),
-                          SizedBox(
-                            width: fieldWidth,
-                            child: TextFormField(
-                              initialValue: curp,
-                              textCapitalization: TextCapitalization.characters,
-                              textInputAction: TextInputAction.next,
-                              maxLength: 18,
-                              decoration: const InputDecoration(
-                                labelText: 'CURP',
-                                helperText: '18 caracteres si se captura',
-                              ),
-                              validator: _curpValidator,
-                              onSaved: (value) =>
-                                  curp = value?.trim().toUpperCase() ?? '',
-                            ),
-                          ),
-                          SizedBox(
-                            width: fieldWidth,
-                            child: TextFormField(
-                              initialValue: rfc,
-                              textCapitalization: TextCapitalization.characters,
-                              textInputAction: TextInputAction.done,
-                              maxLength: 13,
-                              decoration: const InputDecoration(
-                                labelText: 'RFC',
-                                helperText: 'Hasta 13 caracteres',
-                              ),
-                              validator: _rfcValidator,
-                              onSaved: (value) =>
-                                  rfc = value?.trim().toUpperCase() ?? '',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppTheme.space4),
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: AppTheme.space2,
-                      runSpacing: AppTheme.space2,
-                      children: [
-                        OutlinedButton(
-                          onPressed: () => context.go(
-                            editing ? '/clientes/${client.id}' : '/clientes',
-                          ),
-                          child: const Text('Cancelar'),
+                          ],
                         ),
-                        StatefulBuilder(
-                            builder: (context, setButtonState) =>
-                                FilledButton.icon(
-                                  onPressed: saving
-                                      ? null
-                                      : () async {
-                                          if (!formKey.currentState!
-                                              .validate()) {
-                                            return;
-                                          }
-                                          formKey.currentState!.save();
-                                          if (!AppEnv.demoMode) {
-                                            setButtonState(() => saving = true);
-                                            try {
-                                              final repository = ref.read(
-                                                  clientesRepositoryProvider);
-                                              final input = ClienteModel(
-                                                id: client?.id ?? '',
-                                                nombre: nombre,
-                                                apellidoPaterno:
-                                                    apellidoPaterno,
-                                                apellidoMaterno:
-                                                    _nullable(apellidoMaterno),
-                                                telefono: _nullable(telefono),
-                                                correoElectronico: _nullable(
-                                                    correoElectronico),
-                                                curp: _nullable(curp),
-                                                rfc: _nullable(rfc),
-                                              );
-                                              final saved = editing
-                                                  ? await repository
-                                                      .update(input)
-                                                  : await repository
-                                                      .create(input);
-                                              if (!context.mounted) return;
-                                              ref.invalidate(
-                                                  clienteDetalleProvider((
-                                                id: saved.id,
-                                                role: role
-                                              )));
-                                              ref.invalidate(
-                                                  clientesControllerProvider(
-                                                      role));
-                                              context.go(editing
-                                                  ? '/clientes/${saved.id}'
-                                                  : '/clientes');
-                                            } catch (error) {
-                                              if (!context.mounted) return;
-                                              final data = error is DioException
-                                                  ? error.response?.data
-                                                  : null;
-                                              final message = data is Map
-                                                  ? data['message']
-                                                  : null;
-                                              ScaffoldMessenger.of(context)
-                                                  .showSnackBar(SnackBar(
-                                                content: Text(message is List
-                                                    ? message.join('\n')
-                                                    : message is String
-                                                        ? message
-                                                        : 'No se pudo guardar el cliente. Inténtalo de nuevo.'),
-                                              ));
-                                            } finally {
-                                              if (context.mounted) {
-                                                setButtonState(
-                                                    () => saving = false);
-                                              }
-                                            }
-                                            return;
-                                          }
-                                          final controller = ref.read(
-                                            clientesControllerProvider(role)
-                                                .notifier,
-                                          );
-                                          if (editing) {
-                                            controller.updateDemo(
-                                              ClienteModel(
-                                                id: client.id,
-                                                nombre: nombre,
-                                                apellidoPaterno:
-                                                    apellidoPaterno,
-                                                apellidoMaterno:
-                                                    _nullable(apellidoMaterno),
-                                                telefono: _nullable(telefono),
-                                                correoElectronico: _nullable(
-                                                    correoElectronico),
-                                                curp: _nullable(curp),
-                                                rfc: _nullable(rfc),
-                                                demoMetadata:
-                                                    client.demoMetadata,
-                                              ),
-                                            );
-                                            context
-                                                .go('/clientes/${client.id}');
-                                          } else {
-                                            final created =
-                                                controller.createDemo(
-                                              nombre: nombre,
-                                              apellidoPaterno: apellidoPaterno,
-                                              apellidoMaterno:
-                                                  _nullable(apellidoMaterno),
-                                              telefono: _nullable(telefono),
-                                              correoElectronico:
-                                                  _nullable(correoElectronico),
-                                              curp: _nullable(curp),
-                                              rfc: _nullable(rfc),
-                                            );
-                                            context
-                                                .go('/clientes/${created.id}');
-                                          }
-                                        },
-                                  icon: const Icon(Icons.save_outlined),
-                                  label: Text(editing
-                                      ? 'Guardar cambios'
-                                      : 'Crear cliente'),
-                                )),
-                      ],
+                      ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
+                  ),
+                );
+              },
+            ));
   }
 
   String? _requiredValidator(String? value) =>

@@ -25,6 +25,7 @@ class ClienteModel {
     this.asesorNombre,
     this.servicios = const [],
     this.pausado,
+    this.cantidadContratos,
   });
 
   final String id;
@@ -39,6 +40,7 @@ class ClienteModel {
   final String? asesorNombre;
   final List<String> servicios;
   final bool? pausado;
+  final int? cantidadContratos;
 
   String? get estadoOperativo => pausado == null
       ? null
@@ -67,6 +69,10 @@ class ClienteModel {
         asesorNombre: _advisorName(json['usuarios']),
         servicios: _serviceNames(json['contratos']),
         pausado: json['pausado'] is bool ? json['pausado'] as bool : null,
+        cantidadContratos: switch (json['_count']) {
+          {'contratos': final int count} when count >= 0 => count,
+          _ => null,
+        },
         fechaIngreso: _apiDate(json['fecha_ingreso']),
         fechaNacimiento: _apiDate(json['fecha_nacimiento']),
         direccion: _apiNullableString(json['domicilio']),
@@ -123,6 +129,15 @@ List<String> _serviceNames(Object? value) {
 String _apiString(Object? value) => value is String ? value : '';
 
 String? _apiNullableString(Object? value) => value is String ? value : null;
+
+typedef ClienteAsesor = ({String id, String nombre});
+
+ClienteAsesor? clienteAsesorFromApi(Map<Object?, Object?> json) {
+  final id = _apiNullableString(json['id']);
+  final nombre = _advisorName(json);
+  if (id == null || id.isEmpty || nombre == null) return null;
+  return (id: id, nombre: nombre);
+}
 
 DateTime? _apiDate(Object? value) =>
     value is String ? DateTime.tryParse(value) : null;

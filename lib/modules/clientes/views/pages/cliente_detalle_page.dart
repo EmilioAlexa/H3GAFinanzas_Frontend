@@ -264,7 +264,11 @@ class ClienteDetallePage extends ConsumerWidget {
             _field('Apellido materno', client.apellidoMaterno),
             _field('Teléfono', client.telefono),
             _field('Correo electrónico', client.correoElectronico),
-            _field('CURP', client.curp),
+            _field(
+                'CURP',
+                client.curp?.trim().isNotEmpty == true
+                    ? client.curp
+                    : 'CURP no registrada'),
             _field('RFC', client.rfc),
             _field(
                 'Fecha de ingreso',
@@ -277,7 +281,12 @@ class ClienteDetallePage extends ConsumerWidget {
                     ? null
                     : _date(client.fechaNacimiento!)),
             _field('Dirección', client.direccion),
-            _field('Asesor', metadata?.advisorName),
+            _field(
+              'Asesor',
+              metadata?.advisorName ??
+                  client.asesorNombre ??
+                  'Sin asesor asignado',
+            ),
             _field('Referido por', client.referidoPor),
             _field('Observaciones', client.observaciones),
           ],
