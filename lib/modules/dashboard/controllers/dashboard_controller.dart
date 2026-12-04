@@ -22,8 +22,12 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardModel?>> {
 
   final DashboardRepository _repository;
   final UserRole _role;
+  Future<void>? _loading;
 
-  Future<void> load() async {
+  Future<void> load() =>
+      _loading ??= _load().whenComplete(() => _loading = null);
+
+  Future<void> _load() async {
     state = const AsyncLoading();
     try {
       state = AsyncData(await _repository.load(_role));

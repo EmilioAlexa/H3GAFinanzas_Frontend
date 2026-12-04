@@ -33,6 +33,9 @@ typedef DashboardMetric = ({
 
 typedef DashboardChartPoint = ({String label, Decimal amount});
 
+DateTime dashboardCancunTime(DateTime instant) =>
+    instant.toUtc().subtract(const Duration(hours: 5));
+
 DateTime? dashboardCivilDate(String label) {
   final date = RegExp(r'^\d{4}-\d{2}-\d{2}(?=$|[T ])').firstMatch(label);
   return date == null ? null : DateTime.tryParse('${date.group(0)!}T00:00:00Z');
@@ -41,8 +44,18 @@ DateTime? dashboardCivilDate(String label) {
 typedef DashboardServiceBreakdown = ({
   String label,
   Decimal amount,
-  Decimal percentage,
+  Decimal? percentage,
 });
+
+/// Presentation aliases only; numeric database IDs are environment-specific.
+String? dashboardServiceCode(String value) =>
+    switch (value.trim().toUpperCase().replaceAll(RegExp(r'[\s_-]+'), ' ')) {
+      'M40' || 'MODALIDAD 40' => 'M40',
+      'APD' => 'APD',
+      'M10' || 'MODALIDAD 10' => 'M10',
+      'M40R' || 'M40 RETROACTIVA' || 'MODALIDAD 40 RETROACTIVA' => 'M40R',
+      _ => null,
+    };
 
 typedef DashboardTask = ({
   String title,
@@ -70,6 +83,7 @@ class DashboardModel {
   const DashboardModel({
     required this.isAdvisor,
     required this.metrics,
+    this.isRealData = false,
     this.totalValidated,
     this.periodChange,
     this.periodLabel = '',
@@ -85,6 +99,7 @@ class DashboardModel {
   });
 
   final bool isAdvisor;
+  final bool isRealData;
   final List<DashboardMetric> metrics;
   final Decimal? totalValidated;
   final Decimal? periodChange;
@@ -92,7 +107,7 @@ class DashboardModel {
   final List<DashboardChartPoint> weeklyIncome;
   final DateTime? weeklyStart;
   final List<DashboardServiceBreakdown> serviceBreakdown;
-  final int attentionCount;
+  final int? attentionCount;
   final List<DashboardTask> attentionItems;
   final List<DashboardCollection> collections;
   final List<DashboardActivity> recentActivity;
