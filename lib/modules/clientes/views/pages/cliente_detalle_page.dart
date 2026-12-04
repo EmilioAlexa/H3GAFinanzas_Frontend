@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/responsive/responsive.dart';
 import '../../../../core/responsive/window_size_class.dart';
@@ -57,16 +58,18 @@ class ClienteDetallePage extends ConsumerWidget {
                 ),
               ),
               data: (client) {
-                final contracts = ref
-                        .watch(contratosControllerProvider(session.role))
-                        .valueOrNull ??
-                    const <ContratoModel>[];
+                final contractsState =
+                    ref.watch(contratosControllerProvider(session.role));
+                final contracts =
+                    contractsState.valueOrNull ?? const <ContratoModel>[];
                 final payments = ref
                         .watch(pagosControllerProvider(session.role))
                         .valueOrNull
                         ?.payments ??
                     const <PagoModel>[];
-                return _page(context, client, contracts, payments);
+                return _page(context, client, contracts, payments,
+                    contractsAvailable: contractsState.hasValue &&
+                        contractsState.valueOrNull != null);
               },
             );
       },
@@ -77,8 +80,9 @@ class ClienteDetallePage extends ConsumerWidget {
     BuildContext context,
     ClienteModel client,
     List<ContratoModel> contracts,
-    List<PagoModel> payments,
-  ) {
+    List<PagoModel> payments, {
+    required bool contractsAvailable,
+  }) {
     final clientContracts =
         contracts.where((contract) => contract.clienteId == client.id).toList();
     final contractIds = clientContracts.map((contract) => contract.id).toSet();
@@ -113,7 +117,8 @@ class ClienteDetallePage extends ConsumerWidget {
             child: TabBarView(
               children: [
                 _summary(
-                    context, client, metadata, clientContracts, clientPayments),
+                    context, client, metadata, clientContracts, clientPayments,
+                    contractsAvailable: contractsAvailable),
                 _contractsTab(context, clientContracts),
                 _paymentsTab(context, clientPayments),
                 _historyTab(context, clientContracts, clientPayments),
@@ -131,6 +136,9 @@ class ClienteDetallePage extends ConsumerWidget {
     ClienteDemoMetadata? metadata,
   ) {
     final initials = _initials(client.nombreCompleto);
+    final status = AppEnv.demoMode ? metadata?.status : client.estadoOperativo;
+    final advisor =
+        AppEnv.demoMode ? metadata?.advisorName : client.asesorNombre;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppTheme.space6,
@@ -181,18 +189,23 @@ class ClienteDetallePage extends ConsumerWidget {
                       runSpacing: AppTheme.space1,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (metadata != null)
+                        if (status != null)
                           AppBadge(
-                            label: metadata.status,
-                            tone: switch (metadata.status) {
+                            label: status,
+                            tone: switch (status) {
                               'Activo' => AppBadgeTone.success,
                               'Pausado' => AppBadgeTone.danger,
                               _ => AppBadgeTone.warning,
                             },
                           ),
-                        if (metadata?.advisorName != null)
+                        if (status == null && !AppEnv.demoMode)
+                          const Text('Estado no disponible',
+                              style: TextStyle(color: AppTheme.muted)),
+                        if (advisor != null || !AppEnv.demoMode)
                           Text(
-                            'Asesor: ${metadata!.advisorName}',
+                            advisor?.trim().isNotEmpty == true
+                                ? 'Asesor: $advisor'
+                                : 'Sin asesor asignado',
                             style: const TextStyle(color: AppTheme.muted),
                           ),
                       ],
@@ -212,14 +225,16 @@ class ClienteDetallePage extends ConsumerWidget {
     ClienteModel client,
     ClienteDemoMetadata? metadata,
     List<ContratoModel> contracts,
-    List<PagoModel> payments,
-  ) =>
+    List<PagoModel> payments, {
+    required bool contractsAvailable,
+  }) =>
       LayoutBuilder(
         builder: (context, constraints) {
           final expanded = Responsive.of(context) == WindowSizeClass.expandido;
           final info = _informationCard(context, client, metadata);
-          final references =
-              _referencesCard(context, metadata, contracts, payments);
+          final references = _referencesCard(
+              context, metadata, contracts, payments,
+              contractsAvailable: contractsAvailable);
           return SingleChildScrollView(
             padding: const EdgeInsets.all(AppTheme.space6),
             child: Column(
@@ -297,12 +312,32 @@ class ClienteDetallePage extends ConsumerWidget {
     BuildContext context,
     ClienteDemoMetadata? metadata,
     List<ContratoModel> contracts,
-    List<PagoModel> payments,
-  ) {
+    List<PagoModel> payments, {
+    required bool contractsAvailable,
+  }) {
     final activeContract = contracts
         .where((contract) => contract.estadoNombre.toLowerCase() == 'activo')
         .firstOrNull;
     final firstPayment = payments.firstOrNull;
+    final services = contracts
+        .map((contract) => contract.servicioNombre.trim())
+        .where((name) => name.isNotEmpty)
+        .toSet();
+    final serviceIds = contracts.map((contract) => contract.servicioId).toSet();
+    String principalService = 'No determinado';
+    if (contractsAvailable) {
+      if (contracts.isEmpty) {
+        principalService = 'Sin servicio contratado';
+      } else if (serviceIds.length == 1 &&
+          services.length == 1 &&
+          contracts
+              .every((contract) => contract.servicioNombre.trim().isNotEmpty)) {
+        principalService = services.single;
+      }
+    }
+    if (AppEnv.demoMode && metadata?.service != null) {
+      principalService = metadata!.service!;
+    }
     return Column(
       children: [
         _panel(
@@ -319,8 +354,7 @@ class ClienteDetallePage extends ConsumerWidget {
                     ? 'No registrado'
                     : MoneyFormatter.format(firstPayment.monto),
               ),
-              if (metadata?.service != null)
-                _summaryLine('Servicio principal', metadata!.service!),
+              _summaryLine('Servicio principal', principalService),
             ],
           ),
         ),
