@@ -1,0 +1,332 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:h3ga_finanzas/app/config/env.dart';
+import 'package:h3ga_finanzas/app/theme/app_theme.dart';
+import 'package:h3ga_finanzas/core/network/api_client.dart';
+import 'package:h3ga_finanzas/core/storage/token_storage.dart';
+import 'package:h3ga_finanzas/modules/auth/auth.dart';
+import 'package:h3ga_finanzas/modules/contratos/contratos.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+Future<void> main() async {
+  await initializeDateFormatting('es_MX');
+  for (final (code, role) in [
+    for (final role in UserRole.values) ('M10', role),
+    ('M40', UserRole.administrador),
+    ('APD', UserRole.administrador),
+    ('M40R', UserRole.administrador),
+  ]) {
+    testWidgets(
+        '$role creates $code without a fixed price and keeps the selected state',
+        (tester) async {
+      final api = _Api();
+      await _mountForm(tester, api, code, role);
+      await _select(tester, 'Cliente', 'Cliente prueba');
+      if (role != UserRole.asesor) {
+        await _select(tester, 'Asesor', 'Asesor prueba');
+      }
+      await _select(tester, 'Tipo de servicio', code);
+      final stateField = find.byWidgetPredicate((w) =>
+          w is DropdownButtonFormField<int> &&
+          w.decoration.labelText == 'Estado contractual');
+      final stateButton = tester.widget<DropdownButton<int>>(find.descendant(
+          of: stateField, matching: find.byType(DropdownButton<int>)));
+      expect(stateButton.items!.map((item) => item.value), [108, 109, 110]);
+      await _select(tester, 'Estado contractual', 'Activo');
+      await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 15));
+      final termApplies = code == 'M10' || code == 'M40';
+      expect(
+          find.text('14/01/2028'), termApplies ? findsWidgets : findsNothing);
+      expect(find.text('Monto total pactado (MXN)'), findsNothing);
+      expect(find.text('Actualizar catálogos'), findsNothing);
+      expect(find.textContaining('No se generan obligaciones automaticamente.'),
+          findsNothing);
+      expect(api.catalogRequests, 1);
+      expect(api.clientRequests, 1);
+      final save = find.widgetWithText(FilledButton, 'Crear contrato');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(api.payload!.containsKey('monto_total_pactado'), false);
+      expect(api.payload?['fecha_termino_estimada'],
+          termApplies ? '2028-01-14' : null);
+      expect(api.payload?['plazo_indefinido'], termApplies ? false : null);
+      expect(api.payload?['estado_contrato_id'], 108);
+      expect(api.payload!.containsKey('asesor_id'), role != UserRole.asesor);
+      expect(api.payload!.containsKey('fecha_fin'), false);
+      expect(find.text('Destino del contrato'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, skip: AppEnv.demoMode);
+  }
+
+  testWidgets(
+      'M40 recalculates minimum while retaining a valid manual extension',
+      (tester) async {
+    await _mountForm(tester, _Api(), 'M40', UserRole.administrador);
+    await _select(tester, 'Tipo de servicio', 'M40');
+    await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 15));
+    await _pickDate(tester, 'Fecha de término estimada', DateTime(2028, 2, 15),
+        minimum: DateTime(2028, 1, 14));
+    await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 20));
+    expect(find.text('15/02/2028'), findsWidgets);
+    await _select(tester, 'Periodo contratado', '24 meses');
+    expect(find.text('19/01/2029'), findsWidgets);
+    await _select(tester, 'Periodo contratado', 'Indefinido');
+    expect(find.text('19/01/2029'), findsNothing);
+    await _pickDate(tester, 'Fecha de término estimada', DateTime(2029, 1, 30),
+        minimum: DateTime(2027, 1, 20));
+    expect(find.text('30/01/2029'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  }, skip: AppEnv.demoMode);
+
+  testWidgets('catalog failure uses a transient error and blocks saving',
+      (tester) async {
+    final api = _Api()..catalogError = true;
+    await _mountForm(tester, api, 'APD', UserRole.administrador);
+    expect(api.catalogRequests, 1);
+    expect(find.byType(SnackBar), findsOneWidget);
+    final save = find.widgetWithText(FilledButton, 'Crear contrato');
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(find.text('Actualizar catálogos'), findsNothing);
+    expect(api.payload, isNull);
+    expect(tester.takeException(), isNull);
+  }, skip: AppEnv.demoMode);
+
+  for (final code in ['APD', 'M40R']) {
+    testWidgets('$code keeps contractual term fields non applicable',
+        (tester) async {
+      await _mountForm(tester, _Api(), code, UserRole.administrador);
+      await _select(tester, 'Tipo de servicio', code);
+      final period = tester.widget<TextField>(find.byWidgetPredicate((w) =>
+          w is TextField && w.decoration?.labelText == 'Periodo contratado'));
+      expect(period.controller!.text, 'No aplica');
+      final decorator = find.byWidgetPredicate((w) =>
+          w is InputDecorator &&
+          w.decoration.labelText == 'Fecha de término estimada');
+      expect(find.descendant(of: decorator, matching: find.text('No aplica')),
+          findsOneWidget);
+      expect(find.text('Monto total pactado (MXN)'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, skip: AppEnv.demoMode);
+  }
+
+  for (final width in [390.0, 1366.0]) {
+    testWidgets(
+        'real detail displays persisted and historical conditions at $width',
+        (tester) async {
+      debugDefaultTargetPlatformOverride =
+          width == 390 ? TargetPlatform.android : TargetPlatform.windows;
+      try {
+        await _mountDetail(tester, _Api(), width);
+        expect(find.text('Monto total pactado'), findsOneWidget);
+        expect(find.text(r'$12,000.25'), findsOneWidget);
+        expect(find.text('14/01/2028'), findsOneWidget);
+        expect(find.text('Definido'), findsOneWidget);
+        expect(find.text('20,000.00'), findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }, skip: AppEnv.demoMode);
+  }
+  testWidgets('historical detail never substitutes a price and APD has no term',
+      (tester) async {
+    final api = _Api()..historical = true;
+    await _mountDetail(tester, api, 1366);
+    final summary = find
+        .ancestor(
+            of: find.text('Resumen económico'),
+            matching: find.byType(Container))
+        .first;
+    expect(find.descendant(of: summary, matching: find.text('No registrado')),
+        findsOneWidget);
+    expect(find.descendant(of: summary, matching: find.text('No aplica')),
+        findsWidgets);
+    expect(find.text('14/01/2028'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, skip: AppEnv.demoMode);
+}
+
+Future<void> _select(WidgetTester tester, String label, String text) async {
+  final finder = find.byWidgetPredicate((w) =>
+      (w is DropdownButtonFormField<String> &&
+          w.decoration.labelText == label) ||
+      (w is DropdownButtonFormField<int> && w.decoration.labelText == label));
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(text).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pickDate(WidgetTester tester, String label, DateTime date,
+    {DateTime? minimum}) async {
+  final finder = find.byWidgetPredicate(
+      (w) => w is InputDecorator && w.decoration.labelText == label);
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+  final calendar =
+      tester.widget<CalendarDatePicker>(find.byType(CalendarDatePicker));
+  if (minimum != null) expect(calendar.firstDate, minimum);
+  calendar.onDateChanged(date);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('OK').last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _mountForm(
+    WidgetTester tester, _Api api, String code, UserRole role) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1366, 1200);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  api.code = code;
+  final router = GoRouter(initialLocation: '/form', routes: [
+    GoRoute(
+        path: '/form',
+        builder: (_, __) => const Scaffold(body: ContratoFormPage())),
+    GoRoute(
+        path: '/contratos/:id',
+        builder: (_, __) => const Scaffold(body: Text('Destino del contrato'))),
+  ]);
+  addTearDown(router.dispose);
+  await tester.pumpWidget(ProviderScope(overrides: [
+    authControllerProvider.overrideWith((ref) => _Auth(role)),
+    contratosRepositoryProvider
+        .overrideWithValue(ContratosRepository(demoMode: false, dio: api.dio)),
+    apiClientProvider.overrideWithValue(api.dio),
+  ], child: MaterialApp.router(theme: AppTheme.light, routerConfig: router)));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _mountDetail(WidgetTester tester, _Api api, double width) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = Size(width, 1200);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  // Preexisting ListTiles in Documents use a decorated parent. Exclude only
+  // that diagnostic; retain the normal handler for overflow and all other errors.
+  final previous = FlutterError.onError;
+  FlutterError.onError = (details) {
+    if (details.exception is FlutterError &&
+        (details.exception as FlutterError).diagnostics.any((node) =>
+            node is ErrorSummary &&
+            node.toDescription() ==
+                'ListTile background color or ink splashes may be invisible.')) {
+      return;
+    }
+    previous?.call(details);
+  };
+  addTearDown(() => FlutterError.onError = previous);
+  await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authControllerProvider
+            .overrideWith((ref) => _Auth(UserRole.administrador)),
+        contratosRepositoryProvider.overrideWithValue(
+            ContratosRepository(demoMode: false, dio: api.dio)),
+      ],
+      child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+              body: ContratoDetallePage(contratoId: 'created')))));
+  await tester.pumpAndSettle();
+}
+
+class _Api {
+  _Api() {
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      if (request.path == '/finanzas/contratos/opciones') {
+        catalogRequests++;
+        if (catalogError) {
+          handler.reject(DioException(requestOptions: request));
+          return;
+        }
+        handler.resolve(Response(requestOptions: request, data: {
+          'servicios': [
+            {'id': 72, 'codigo_folio': code, 'nombre': code}
+          ],
+          'estados': [
+            {'id': 106, 'nombre': 'Borrador'},
+            {'id': 107, 'nombre': 'Pendiente de aprobación'},
+            {'id': 108, 'nombre': 'Activo'},
+            {'id': 109, 'nombre': 'Finalizado'},
+            {'id': 110, 'nombre': 'Cancelado'},
+          ],
+          'asesores': [
+            {'id': 'advisor', 'nombre': 'Asesor prueba'}
+          ],
+          'tipos_venta': <dynamic>[],
+          'capacidades': {'documentos': false},
+        }));
+      } else if (request.path == '/clientes') {
+        clientRequests++;
+        handler.resolve(Response(requestOptions: request, data: {
+          'data': [
+            {'id': 'client', 'nombre': 'Cliente prueba'}
+          ],
+          'pagination': {'totalPages': 1},
+        }));
+      } else if (request.method == 'POST') {
+        payload = Map<String, dynamic>.from(request.data as Map);
+        handler.resolve(Response(
+            requestOptions: request,
+            statusCode: 201,
+            data: _contract(payload!)));
+      } else if (request.path.endsWith('/created')) {
+        handler.resolve(Response(requestOptions: request, data: _contract({})));
+      } else {
+        handler.resolve(Response(requestOptions: request, data: {
+          'data': <dynamic>[],
+          'pagination': {'totalPages': 0}
+        }));
+      }
+    }));
+  }
+  final dio = Dio();
+  Map<String, dynamic>? payload;
+  String code = 'M10';
+  int catalogRequests = 0;
+  bool catalogError = false;
+  int clientRequests = 0;
+  bool historical = false;
+  Map<String, dynamic> _contract(Map<String, dynamic> data) => {
+        'id': 'created',
+        'cliente_id': 'client',
+        'servicio_id': 72,
+        'asesor_id': 'advisor',
+        'folio': 'FOLIO',
+        'fecha_contrato': '2027-01-15',
+        'creado_en': '2027-01-15T17:00:00Z',
+        'estado_contrato_id': 106,
+        'estados_contratos': {'nombre': 'Borrador'},
+        'servicios': {
+          'codigo_folio': historical ? 'APD' : 'M10',
+          'nombre': historical ? 'APD' : 'Modalidad 10'
+        },
+        'clientes': {'nombre': 'Cliente prueba'},
+        'usuarios': {'nombre': 'Asesor prueba'},
+        'seguimiento_m10': historical ? null : {'periodo_contrato': '12 meses'},
+        'monto_total_pactado': historical ? null : '12000.25',
+        'fecha_termino_estimada': historical ? null : '2028-01-14',
+        'plazo_indefinido': historical ? null : false,
+        ...data,
+      };
+}
+
+class _Auth extends AuthController {
+  _Auth(UserRole role)
+      : super(AuthRepository(Dio(), const TokenStorage(FlutterSecureStorage())),
+            demoMode: true, demoRole: role) {
+    state = AsyncData(AuthSessionModel(
+        id: 'session',
+        name: 'Asesor prueba',
+        email: 'test@example.test',
+        role: role));
+  }
+}

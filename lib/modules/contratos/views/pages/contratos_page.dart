@@ -6,6 +6,7 @@ import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/responsive/responsive.dart';
 import '../../../../core/responsive/window_size_class.dart';
+import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_data_column.dart';
 import '../../../../core/widgets/app_filter_button.dart';
@@ -17,6 +18,9 @@ import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../controllers/contratos_controller.dart';
 import '../../models/contrato_model.dart';
+import '../../models/estados_operativos.dart';
+import '../presentation/contratos_resumen_presentacion.dart';
+import '../presentation/contratos_resumen_provider.dart';
 
 class ContratosPage extends ConsumerStatefulWidget {
   const ContratosPage({super.key});
@@ -32,7 +36,8 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
   String _status = 'Todos los estados';
   bool? _filtersExpanded;
   Set<String> _serviceNames = {};
-  Set<String> _statusNames = {};
+  static const _pageSize = 5;
+  int _page = 1;
 
   @override
   void dispose() {
@@ -87,9 +92,7 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
 
   Widget _content(BuildContext context, List<ContratoModel> contracts) {
     _serviceNames = contracts.map((e) => e.servicioNombre).toSet();
-    _statusNames = contracts.map((e) => e.estadoNombre).toSet();
     if (!_serviceNames.contains(_service)) _service = 'Todos los servicios';
-    if (!_statusNames.contains(_status)) _status = 'Todos los estados';
     final widthClass = Responsive.of(context);
     final filtered = contracts.where(_matches).toList();
     return SingleChildScrollView(
@@ -109,7 +112,7 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
               ),
             ],
           ),
-          _contractMetrics(context),
+          _contractMetrics(context, contracts),
           const SizedBox(height: AppTheme.space4),
           _tablePanel(context, filtered, widthClass),
         ],
@@ -117,11 +120,29 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
     );
   }
 
-  Widget _contractMetrics(BuildContext context) {
+  Widget _contractMetrics(BuildContext context, List<ContratoModel> contracts) {
+    final summary = AppEnv.demoMode
+        ? null
+        : ContratosResumenPresentacion.fromContracts(contracts,
+            resumen: ref.watch(contratosResumenProvider).valueOrNull);
     final metrics = [
-      ('Contratos activos', '248', 'Total de la cartera'),
-      ('Por finalizar', '17', 'Próximos 30 días'),
-      ('Valor contratado', r'$3.8 M', 'En contratos activos'),
+      (
+        'Contratos activos',
+        AppEnv.demoMode ? '248' : summary!.activos.toString(),
+        'Total de la cartera'
+      ),
+      (
+        'Por finalizar',
+        AppEnv.demoMode ? '17' : summary?.porFinalizar?.toString() ?? '—',
+        'Próximos 30 días'
+      ),
+      (
+        'Saldo por cobrar programado',
+        summary?.saldoPorCobrarProgramado == null
+            ? '—'
+            : MoneyFormatter.format(summary!.saldoPorCobrarProgramado!),
+        'De obligaciones programadas'
+      ),
     ];
     return LayoutBuilder(builder: (context, constraints) {
       final compact = Responsive.isCompact(constraints.maxWidth);
@@ -137,10 +158,8 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
                 width: width,
                 child: AppMetricCard(
                   label: metrics[index].$1,
-                  value: AppEnv.demoMode ? metrics[index].$2 : '—',
-                  detail: AppEnv.demoMode
-                      ? metrics[index].$3
-                      : 'Pendiente de integración',
+                  value: metrics[index].$2,
+                  detail: metrics[index].$3,
                   icon: switch (index) {
                     0 => Icons.description_outlined,
                     1 => Icons.schedule_outlined,
@@ -172,85 +191,124 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
     BuildContext context,
     List<ContratoModel> contracts,
     WindowSizeClass size,
-  ) =>
-      Container(
-        padding: const EdgeInsets.all(AppTheme.space4),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          border: Border.all(color: AppTheme.line),
-          borderRadius: BorderRadius.circular(AppTheme.radius),
-          boxShadow: AppTheme.elevation,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  ) {
+    final pageCount =
+        contracts.isEmpty ? 1 : (contracts.length + _pageSize - 1) ~/ _pageSize;
+    _page = _page.clamp(1, pageCount);
+    final visible =
+        contracts.skip((_page - 1) * _pageSize).take(_pageSize).toList();
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.space4),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        border: Border.all(color: AppTheme.line),
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        boxShadow: AppTheme.elevation,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _filters(context, size),
+          const Divider(height: AppTheme.space6),
+          if (contracts.isEmpty)
+            const AppStatePanel(
+              icon: Icons.search_off_outlined,
+              title: 'Sin contratos para mostrar',
+              message: 'Cambia los filtros o limpia la búsqueda.',
+            )
+          else
+            AppResponsiveCollection<ContratoModel>(
+              rows: visible,
+              columns: [
+                AppDataColumn(
+                  label: 'Folio / Cliente',
+                  value: (item) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.folio,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(item.clienteNombre,
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                AppDataColumn(
+                  label: 'Servicio',
+                  value: (item) => Text(item.servicioNombre),
+                ),
+                AppDataColumn(
+                  label: 'Asesor',
+                  showOnMedium: false,
+                  value: (item) => Text(item.asesorNombre),
+                ),
+                AppDataColumn(
+                  label: 'Fecha',
+                  showOnMedium: false,
+                  value: (item) => Text(_date(item.fechaContrato)),
+                ),
+                AppDataColumn(
+                  label: 'Estado',
+                  value: (item) => _statusBadge(item.estadoNombre),
+                ),
+                AppDataColumn(
+                  label: '',
+                  value: (item) => IconButton(
+                    tooltip: 'Abrir contrato ${item.folio}',
+                    onPressed: () => context.go('/contratos/${item.id}'),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ),
+              ],
+              compactCardBuilder: _contractCard,
+              onRowTap: (item) => context.go('/contratos/${item.id}'),
+            ),
+          const Divider(height: AppTheme.space6),
+          _pagination(contracts.length, pageCount),
+        ],
+      ),
+    );
+  }
+
+  Widget _pagination(int count, int pageCount) {
+    final first = count == 0 ? 0 : (_page - 1) * _pageSize + 1;
+    final last = (_page * _pageSize).clamp(0, count);
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppTheme.space3,
+      runSpacing: AppTheme.space2,
+      children: [
+        Text('Mostrando $first–$last de $count contratos'),
+        Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            _filters(context, size),
-            const Divider(height: AppTheme.space6),
-            if (contracts.isEmpty)
-              const AppStatePanel(
-                icon: Icons.search_off_outlined,
-                title: 'Sin contratos para mostrar',
-                message: 'Cambia los filtros o limpia la búsqueda.',
-              )
-            else
-              AppResponsiveCollection<ContratoModel>(
-                rows: contracts,
-                columns: [
-                  AppDataColumn(
-                    label: 'Folio / Cliente',
-                    value: (item) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(item.folio,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w700)),
-                        Text(item.clienteNombre,
-                            style: Theme.of(context).textTheme.bodySmall),
-                      ],
-                    ),
-                  ),
-                  AppDataColumn(
-                    label: 'Servicio',
-                    value: (item) => Text(item.servicioNombre),
-                  ),
-                  AppDataColumn(
-                    label: 'Asesor',
-                    showOnMedium: false,
-                    value: (item) => Text(item.asesorNombre),
-                  ),
-                  AppDataColumn(
-                    label: 'Fecha',
-                    showOnMedium: false,
-                    value: (item) => Text(_date(item.fechaContrato)),
-                  ),
-                  AppDataColumn(
-                    label: 'Estado',
-                    value: (item) => _statusBadge(item.estadoNombre),
-                  ),
-                  AppDataColumn(
-                    label: '',
-                    value: (item) => IconButton(
-                      tooltip: 'Abrir contrato ${item.folio}',
-                      onPressed: () => context.go('/contratos/${item.id}'),
-                      icon: const Icon(Icons.chevron_right),
-                    ),
-                  ),
-                ],
-                compactCardBuilder: _contractCard,
-                onRowTap: (item) => context.go('/contratos/${item.id}'),
-              ),
-            const Divider(height: AppTheme.space6),
-            Text('Mostrando ${contracts.length} registros'),
+            IconButton(
+              tooltip: 'Página anterior',
+              onPressed: _page > 1 ? () => setState(() => _page--) : null,
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Text('$_page de $pageCount'),
+            IconButton(
+              tooltip: 'Página siguiente',
+              onPressed:
+                  _page < pageCount ? () => setState(() => _page++) : null,
+              icon: const Icon(Icons.chevron_right),
+            ),
           ],
         ),
-      );
+      ],
+    );
+  }
 
   Widget _filters(BuildContext context, WindowSizeClass size) {
     final filtersVisible = _filtersExpanded ?? false;
     final search = TextField(
       key: const Key('contratos-search'),
       controller: _searchController,
-      onChanged: (value) => setState(() => _query = value),
+      onChanged: (value) => setState(() {
+        _query = value;
+        _page = 1;
+      }),
       decoration: const InputDecoration(
         hintText: 'Buscar por cliente o folio…',
         prefixIcon: Icon(Icons.search),
@@ -271,7 +329,10 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
         for (final name in _serviceNames)
           DropdownMenuItem(value: name, child: Text(name)),
       ],
-      onChanged: (value) => setState(() => _service = value ?? _service),
+      onChanged: (value) => setState(() {
+        _service = value ?? _service;
+        _page = 1;
+      }),
     );
     final status = AppFilterDropdown<String>(
       value: _status,
@@ -279,10 +340,13 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
       items: [
         const DropdownMenuItem(
             value: 'Todos los estados', child: Text('Todos los estados')),
-        for (final name in _statusNames)
+        for (final name in estadosContractualesOperativos)
           DropdownMenuItem(value: name, child: Text(name)),
       ],
-      onChanged: (value) => setState(() => _status = value ?? _status),
+      onChanged: (value) => setState(() {
+        _status = value ?? _status;
+        _page = 1;
+      }),
     );
     if (size == WindowSizeClass.compacto) {
       return Column(

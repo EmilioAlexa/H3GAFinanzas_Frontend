@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
@@ -111,8 +112,7 @@ Future<void> main() async {
     tester.view.resetDevicePixelRatio();
   });
 
-  testWidgets(
-      'new contract form shows an automatic folio and modality-dependent inputs',
+  testWidgets('new contract form preserves folio and modality-dependent inputs',
       (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
@@ -151,7 +151,7 @@ Future<void> main() async {
           widget is TextField &&
           widget.decoration?.labelText == 'Folio preliminar',
     ));
-    expect(folio.readOnly, isTrue);
+    expect(folio.readOnly, !AppEnv.demoMode);
     expect(
         find.byWidgetPredicate((widget) =>
             widget is DropdownButtonFormField<String> &&
@@ -167,7 +167,8 @@ Future<void> main() async {
           widget is TextField &&
           widget.decoration?.labelText == 'Monto mensual',
     ));
-    expect(monthlyAmount.enabled, isFalse);
+    expect(monthlyAmount.enabled, AppEnv.demoMode);
+    expect(find.text('Monto total pactado (MXN)'), findsNothing);
     expect(tester.takeException(), isNull);
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();

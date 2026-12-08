@@ -20,6 +20,7 @@ import '../../../pagos/fixtures/pagos_demo_fixtures.dart';
 import '../../../pagos/models/pago_model.dart';
 import '../../controllers/contratos_controller.dart';
 import '../../models/contrato_model.dart';
+import '../presentation/contractual_calendar.dart';
 import '../widgets/contract_documents_panel.dart';
 
 class ContratoDetallePage extends ConsumerWidget {
@@ -266,8 +267,14 @@ class ContratoDetallePage extends ConsumerWidget {
             spacing: AppTheme.space8,
             runSpacing: AppTheme.space4,
             children: [
-              _field('Total a pagar',
-                  AppEnv.demoMode ? MoneyFormatter.format(total) : '20,000.00'),
+              _field(
+                  AppEnv.demoMode ? 'Total a pagar' : 'Monto total pactado',
+                  AppEnv.demoMode
+                      ? MoneyFormatter.format(total)
+                      : contract.montoTotalPactado == null
+                          ? 'No registrado'
+                          : MoneyFormatter.format(
+                              Decimal.parse(contract.montoTotalPactado!))),
               _field(
                   'Monto mensual',
                   AppEnv.demoMode || contract.montoMensual != null
@@ -288,10 +295,15 @@ class ContratoDetallePage extends ConsumerWidget {
                       'Salario diario',
                       MoneyFormatter.format(
                           Decimal.parse(contract.salarioDiario!))),
-                if (contract.periodoContrato != null)
-                  _field('Periodo contratado', contract.periodoContrato!),
-                if (contract.fechaTermino != null)
-                  _field('Fecha de termino', _date(contract.fechaTermino!)),
+                _field('Plazo', _termType(contract)),
+                if (!{'APD', 'M40R'}.contains(contract.codigoServicio))
+                  _field(
+                      'Periodo contratado',
+                      contract.periodoContrato ??
+                          (contract.plazoIndefinido == true
+                              ? 'Indefinido'
+                              : 'No registrado')),
+                _field('Fecha de término estimada', _termDate(contract)),
               ],
               // _field(
               //     'Saldo pendiente',
@@ -303,6 +315,46 @@ class ContratoDetallePage extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  String _termType(ContratoModel contract) {
+    if ({'APD', 'M40R'}.contains(contract.codigoServicio)) return 'No aplica';
+    if (contract.plazoIndefinido == true ||
+        (contract.plazoIndefinido == null &&
+            contract.periodoContrato == 'Indefinido')) {
+      return 'Indefinido';
+    }
+    if (contract.plazoIndefinido == false ||
+        contractualMinimumEnd(
+                contract.fechaContrato, contract.periodoContrato ?? '') !=
+            null) {
+      return 'Definido';
+    }
+    return 'No determinado';
+  }
+
+  String _termDate(ContratoModel contract) {
+    if ({'APD', 'M40R'}.contains(contract.codigoServicio)) return 'No aplica';
+    final start = contract.inicioSeguimientoM40 ?? contract.fechaContrato;
+    final indefinite = _termType(contract) == 'Indefinido';
+    final minimum = indefinite
+        ? start
+        : contractualMinimumEnd(start, contract.periodoContrato ?? '');
+    final explicit = contract.fechaTerminoEstimada;
+    if (explicit != null &&
+        minimum != null &&
+        !contractualDayBefore(explicit, minimum)) {
+      return _date(explicit);
+    }
+    if (explicit == null &&
+        !indefinite &&
+        contract.codigoServicio == 'M40' &&
+        contract.fechaTermino != null &&
+        minimum != null &&
+        !contractualDayBefore(contract.fechaTermino!, minimum)) {
+      return _date(contract.fechaTermino!);
+    }
+    return 'No determinado';
   }
 
   Widget _paymentCalendar(BuildContext context, ContratoModel contract) {

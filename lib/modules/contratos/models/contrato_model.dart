@@ -24,6 +24,10 @@ class ContratoModel {
     this.salarioDiario,
     this.periodoContrato,
     this.fechaTermino,
+    this.montoTotalPactado,
+    this.fechaTerminoEstimada,
+    this.plazoIndefinido,
+    this.inicioSeguimientoM40,
     this.tipoVentaNombre,
     this.esquemaPago,
     this.codigoServicio,
@@ -69,6 +73,18 @@ class ContratoModel {
           ? null
           : DateTime.parse(
               (json['seguimiento_m40'] as Map)['fecha_fin'] as String),
+      montoTotalPactado: json['monto_total_pactado']?.toString(),
+      fechaTerminoEstimada: json['fecha_termino_estimada'] == null
+          ? null
+          : DateTime.tryParse(json['fecha_termino_estimada'].toString()),
+      plazoIndefinido: json['plazo_indefinido'] is bool
+          ? json['plazo_indefinido'] as bool
+          : null,
+      inicioSeguimientoM40:
+          (json['seguimiento_m40'] as Map?)?['fecha_inicio'] == null
+              ? null
+              : DateTime.tryParse(
+                  (json['seguimiento_m40'] as Map)['fecha_inicio'].toString()),
       tipoVentaNombre: ((json['seguimiento_apd'] as Map?)?['tipos_venta']
           as Map?)?['nombre'] as String?,
       esquemaPago: switch (ServicioModel.routeKey(
@@ -101,6 +117,10 @@ class ContratoModel {
   final String? salarioDiario;
   final String? periodoContrato;
   final DateTime? fechaTermino;
+  final String? montoTotalPactado;
+  final DateTime? fechaTerminoEstimada;
+  final bool? plazoIndefinido;
+  final DateTime? inicioSeguimientoM40;
   final String? tipoVentaNombre;
   final String? esquemaPago;
   final String? codigoServicio;
@@ -121,6 +141,10 @@ class ContratoModel {
         if (!isAdvisor) 'asesor_id': asesorId,
         'fecha_contrato': _dateOnly(fechaContrato),
         'estado_contrato_id': estadoContratoId,
+        if (montoTotalPactado != null) 'monto_total_pactado': montoTotalPactado,
+        if (fechaTerminoEstimada != null)
+          'fecha_termino_estimada': _dateOnly(fechaTerminoEstimada!),
+        if (plazoIndefinido != null) 'plazo_indefinido': plazoIndefinido,
         if (cantidadPagos != null) 'cantidad_pagos': cantidadPagos,
         if (observaciones != null) 'observaciones': observaciones,
       };

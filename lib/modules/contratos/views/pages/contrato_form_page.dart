@@ -19,6 +19,7 @@ import '../../models/contract_document_model.dart';
 import '../../models/contrato_model.dart';
 import '../../models/servicio_model.dart';
 import '../../repositories/contratos_repository.dart';
+import '../presentation/contractual_calendar.dart';
 
 const _demoClients = <({String id, String name})>[
   (id: 'demo-client-1', name: 'Elena Robles Vargas'),
@@ -68,7 +69,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
 
   int? _selectedStateId;
 
-  String? _optionsMessage;
+  bool _optionsAvailable = false;
 
   bool _saving = false;
   bool _documentsReady = false;
@@ -99,6 +100,38 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
   DateTime? _selectedDate;
 
   DateTime? _estimatedEndDate;
+  bool _manualEndDate = false;
+
+  bool get _hasContractualTerm =>
+      ['m10', 'm40'].contains(_selectedService?.clave);
+
+  DateTime? get _minimumEndDate => _hasContractualTerm
+      ? contractualMinimumEnd(_selectedDate ?? DateTime.now(), _contractPeriod)
+      : null;
+
+  void _syncEstimatedTerm() {
+    if (AppEnv.demoMode) return;
+    if (!_hasContractualTerm) {
+      _estimatedEndDate = null;
+      _manualEndDate = false;
+      return;
+    }
+    final minimum = _minimumEndDate;
+    if (minimum == null) {
+      if (!_manualEndDate ||
+          (_estimatedEndDate != null &&
+              contractualDayBefore(
+                  _estimatedEndDate!, _selectedDate ?? DateTime.now()))) {
+        _estimatedEndDate = null;
+        _manualEndDate = false;
+      }
+    } else if (!_manualEndDate ||
+        _estimatedEndDate == null ||
+        contractualDayBefore(_estimatedEndDate!, minimum)) {
+      _estimatedEndDate = minimum;
+      _manualEndDate = false;
+    }
+  }
 
   String? _fileError;
 
@@ -171,11 +204,17 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
             }
           }
 
-          _optionsMessage = options.isLoading
-              ? 'Cargando catálogos…'
-              : options.hasError
-                  ? ApiErrorModel.fromObject(options.error!).message
-                  : data?.advisorMessage;
+          _optionsAvailable = !options.isLoading &&
+              !options.hasError &&
+              data != null &&
+              data.advisorMessage == null;
+          ref.listen(contratoOptionsProvider(session.role), (_, next) {
+            if (next.hasError) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(ApiErrorModel.fromObject(next.error!).message),
+              ));
+            }
+          });
         }
 
         final AsyncValue<List<ContratoModel>?> state =
@@ -422,6 +461,8 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
                   _saleTypeId = null;
                   _monthlyAmountController.clear();
                   _estimatedEndDate = null;
+                  _manualEndDate = false;
+                  _syncEstimatedTerm();
                 }),
               ),
             ),
@@ -486,7 +527,10 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
             _ContractGridItem(_dateField(
               label: 'Fecha de inicio',
               value: selectedDate,
-              onChanged: (value) => setState(() => _selectedDate = value),
+              onChanged: (value) => setState(() {
+                _selectedDate = value;
+                _syncEstimatedTerm();
+              }),
             )),
             _ContractGridItem(
               !AppEnv.demoMode
@@ -565,22 +609,33 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
             ),
           ),
           _ContractGridItem(
-            _dropdown<String>(
-              label: 'Periodo contratado',
-              value: _contractPeriod,
-              values: const [
-                ('6 meses', '6 meses'),
-                ('12 meses', '12 meses'),
-                ('24 meses', '24 meses'),
-                ('Indefinido', 'Indefinido'),
-              ],
-              onChanged: (value) {
-                if (AppEnv.demoMode ||
-                    ['m10', 'm40'].contains(_selectedService?.clave)) {
-                  setState(() => _contractPeriod = value ?? _contractPeriod);
-                }
-              },
-            ),
+            !AppEnv.demoMode && !_hasContractualTerm
+                ? TextFormField(
+                    key: ValueKey('no-period-$_selectedServiceId'),
+                    initialValue: 'No aplica',
+                    readOnly: true,
+                    decoration:
+                        const InputDecoration(labelText: 'Periodo contratado'),
+                  )
+                : _dropdown<String>(
+                    label: 'Periodo contratado',
+                    value: _contractPeriod,
+                    values: const [
+                      ('6 meses', '6 meses'),
+                      ('12 meses', '12 meses'),
+                      ('24 meses', '24 meses'),
+                      ('Indefinido', 'Indefinido'),
+                    ],
+                    onChanged: (value) {
+                      if (AppEnv.demoMode ||
+                          ['m10', 'm40'].contains(_selectedService?.clave)) {
+                        setState(() {
+                          _contractPeriod = value ?? _contractPeriod;
+                          _syncEstimatedTerm();
+                        });
+                      }
+                    },
+                  ),
           ),
           _ContractGridItem(
             _dateField(
@@ -588,7 +643,10 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
               value: AppEnv.demoMode
                   ? _estimatedEndDate ?? _defaultEndDate
                   : _estimatedEndDate,
-              onChanged: (value) => setState(() => _estimatedEndDate = value),
+              onChanged: (value) => setState(() {
+                _estimatedEndDate = value;
+                _manualEndDate = value != null;
+              }),
             ),
           ),
           _ContractGridItem(
@@ -777,28 +835,11 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
             ),
           ),
           const SizedBox(height: AppTheme.space4),
-          if (!AppEnv.demoMode && !editing) ...[
-            Text(_optionsMessage ??
-                (_services.isEmpty
-                    ? 'Sin servicios disponibles.'
-                    : _states.isEmpty
-                        ? 'Sin estados contractuales disponibles.'
-                        : _clients.isEmpty
-                            ? 'Sin clientes disponibles.'
-                            : '')),
-            Text(_documentsReady
-                ? 'Las condiciones se guardan al crear y los documentos se cargan despues. No se generan obligaciones automaticamente.'
-                : 'Documentos pendientes de instalar el esquema. No se generan obligaciones automaticamente.'),
-            TextButton(
-                onPressed: () =>
-                    ref.invalidate(contratoOptionsProvider(session.role)),
-                child: const Text('Actualizar catálogos')),
-          ],
           FilledButton(
             onPressed: _saving ||
                     (!AppEnv.demoMode &&
                         !editing &&
-                        (_optionsMessage != null ||
+                        (!_optionsAvailable ||
                             _services.isEmpty ||
                             _states.isEmpty ||
                             _clients.isEmpty))
@@ -979,14 +1020,22 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
       InkWell(
         onTap: !AppEnv.demoMode &&
                 label == 'Fecha de término estimada' &&
-                _selectedService?.clave != 'm40'
+                !_hasContractualTerm
             ? null
             : () async {
                 final picked = await showDatePicker(
                   context: context,
-                  initialDate: value ?? DateTime.now(),
-                  firstDate: DateTime(2000),
-                  lastDate: DateTime(2100),
+                  initialDate: value ??
+                      (!AppEnv.demoMode && label == 'Fecha de término estimada'
+                          ? _minimumEndDate ?? _selectedDate ?? DateTime.now()
+                          : DateTime.now()),
+                  firstDate:
+                      !AppEnv.demoMode && label == 'Fecha de término estimada'
+                          ? _minimumEndDate ?? _selectedDate ?? DateTime.now()
+                          : DateTime(2000),
+                  lastDate: DateTime((_minimumEndDate?.year ?? 0) >= 2100
+                      ? _minimumEndDate!.year + 1
+                      : 2100),
                 );
 
                 if (picked != null && mounted) onChanged(picked);
@@ -998,7 +1047,11 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
               Expanded(
                 child: Text(
                   value == null
-                      ? 'Selecciona una fecha'
+                      ? !AppEnv.demoMode &&
+                              label == 'Fecha de término estimada' &&
+                              !_hasContractualTerm
+                          ? 'No aplica'
+                          : 'Selecciona una fecha'
                       : DateFormat('dd/MM/yyyy', 'es_MX').format(value),
                   style: TextStyle(
                     color: value == null ? AppTheme.faint : AppTheme.ink,
@@ -1078,11 +1131,11 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
                   if (_monthlyAmountController.text.trim().isNotEmpty)
                     'monto_mensual': _monthlyAmountController.text.trim(),
                   'periodo_contrato': _contractPeriod,
+                  'plazo_indefinido': _contractPeriod == 'Indefinido',
+                  if (_estimatedEndDate != null)
+                    'fecha_termino_estimada':
+                        DateFormat('yyyy-MM-dd').format(_estimatedEndDate!),
                 },
-                if (_selectedService?.clave == 'm40' &&
-                    _estimatedEndDate != null)
-                  'fecha_fin':
-                      DateFormat('yyyy-MM-dd').format(_estimatedEndDate!),
               });
 
         if (existing == null && _documents.isNotEmpty) {
