@@ -7,7 +7,6 @@ import '../../../../core/network/api_error_model.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_dialog.dart';
-import '../../../auth/auth.dart';
 import '../../../pagos/models/pago_model.dart';
 import '../../../pagos/models/pago_programado_model.dart';
 import '../../repositories/contratos_repository.dart';
@@ -29,35 +28,29 @@ AppBadgeTone _tone(String state) => switch (state) {
       'Cubierto' || 'Validado' => AppBadgeTone.success,
       'Vencido' || 'Rechazado' => AppBadgeTone.danger,
       'Cancelado' => AppBadgeTone.neutral,
-      _ => AppBadgeTone.warning,
+      'Pendiente' ||
+      'Pendiente de revisión financiera' ||
+      'Pendiente de autorización' =>
+        AppBadgeTone.warning,
+      _ => AppBadgeTone.info,
     };
 Widget _retry(Object error, VoidCallback retry) =>
     Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(ApiErrorModel.fromObject(error).message),
       TextButton(onPressed: retry, child: const Text('Reintentar')),
     ]);
-bool _penalty(PagoProgramadoModel row) =>
-    row.tipoCobroNombre?.toLowerCase().replaceAll('ó', 'o').trim() ==
-    'penalizacion';
 
 /// Read-only obligations; backend is the only source of balances and operational states.
 class ContractScheduleSection extends ConsumerWidget {
   const ContractScheduleSection(
-      {required this.id,
-      required this.code,
-      this.penalties = false,
-      this.role,
-      super.key});
+      {required this.id, required this.code, super.key});
   final String id;
   final String? code;
-  final bool penalties;
-  final UserRole? role;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(contractSchedulesProvider(id));
     final rows = state.valueOrNull ?? <PagoProgramadoModel>[];
-    final monthly = !penalties &&
-        {'M10', 'M40'}.contains(code) &&
+    final monthly = {'M10', 'M40'}.contains(code) &&
         rows.isNotEmpty &&
         rows.every((row) => {'mensualidad', 'mensualidades'}
             .contains(row.tipoCobroNombre?.toLowerCase().trim()));
@@ -68,90 +61,149 @@ class ContractScheduleSection extends ConsumerWidget {
           runSpacing: AppTheme.space2,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(
-                penalties
-                    ? 'Penalizaciones'
-                    : monthly
-                        ? 'Calendario de mensualidades'
-                        : 'Cobros programados',
+            Text(monthly ? 'Calendario de mensualidades' : 'Cobros programados',
                 style: Theme.of(context).textTheme.titleLarge),
-            if (!penalties)
-              TextButton.icon(
-                  onPressed: () => context.push('/pagos-programados').then((_) {
-                        if (context.mounted) {
-                          ref.invalidate(contractSchedulesProvider(id));
-                        }
-                      }),
-                  icon: const Icon(Icons.event_note_outlined),
-                  label: const Text('Ver programaciones')),
-            if (penalties && role != UserRole.asesor)
-              FilledButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text(
-                            'Selecciona el contrato APD y el tipo Penalización en Programar pago.')));
-                    context.push('/pagos-programados/nuevo').then((_) {
+            TextButton.icon(
+                onPressed: () => context.push('/pagos-programados').then((_) {
                       if (context.mounted) {
                         ref.invalidate(contractSchedulesProvider(id));
                       }
-                    });
-                  },
-                  icon: const Icon(Icons.add),
-                  label: const Text('Registrar penalización')),
+                    }),
+                icon: const Icon(Icons.event_note_outlined),
+                label: const Text('Ver programaciones')),
           ]),
       const Divider(height: AppTheme.space6),
       state.when(
           loading: () => const LinearProgressIndicator(),
           error: (e, _) =>
               _retry(e, () => ref.invalidate(contractSchedulesProvider(id))),
-          data: (all) {
-            final visible = penalties ? all.where(_penalty).toList() : all;
-            if (visible.isEmpty) {
-              return Text(penalties
-                  ? 'Sin penalizaciones registradas'
-                  : 'Sin cobros programados');
-            }
-            return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final row in visible)
-                    Padding(
-                        padding: const EdgeInsets.only(bottom: AppTheme.space4),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Wrap(
-                                  spacing: AppTheme.space3,
-                                  runSpacing: AppTheme.space2,
-                                  children: [
-                                    Text(
-                                        'Programación ${row.numeroPago} · ${row.tipoCobroNombre ?? 'Sin tipo registrado'}',
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700)),
-                                    AppBadge(
-                                        label: row.estado,
-                                        tone: _tone(row.estado)),
-                                  ]),
-                              Text(
-                                  'Fecha esperada: ${contractDate(row.fechaEsperada)} · Vencimiento: ${contractDate(row.fechaVencimiento)}'),
-                              if (row.periodo != null)
-                                Text('Período: ${contractDate(row.periodo)}'),
-                              Text(
-                                  'Importe esperado: ${_money(row.montoEsperado)}'),
-                              Text(
-                                  'Abonos validados: ${_money(row.montoAbonadoValidado)}'),
-                              Text(
-                                  'Saldo pendiente: ${_money(row.saldoPendienteConfirmado)}'),
-                              if (row.saldoPendienteConfirmado == null)
-                                const Text(
-                                    'El backend no dispone de un saldo confirmado para esta obligación.'),
-                              if (_penalty(row) &&
-                                  row.motivoPenalizacion?.isNotEmpty == true)
-                                Text('Motivo: ${row.motivoPenalizacion}'),
-                            ])),
-                ]);
+          data: (rows) {
+            if (rows.isEmpty) return const Text('Sin cobros programados');
+            return LayoutBuilder(builder: (context, constraints) {
+              const gap = AppTheme.space3;
+              final columns = !monthly || constraints.maxWidth < 600
+                  ? 1
+                  : constraints.maxWidth < 990
+                      ? 2
+                      : 3;
+              final width =
+                  (constraints.maxWidth - gap * (columns - 1)) / columns;
+              return Wrap(spacing: gap, runSpacing: gap, children: [
+                for (final row in rows)
+                  SizedBox(
+                    width: width,
+                    child: _ScheduleEntry(row: row, monthly: monthly),
+                  ),
+              ]);
+            });
           }),
     ]);
+  }
+}
+
+class _ScheduleEntry extends StatelessWidget {
+  const _ScheduleEntry({required this.row, required this.monthly});
+  final PagoProgramadoModel row;
+  final bool monthly;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    final period = row.periodo;
+    final type = row.tipoCobroNombre ?? 'Sin tipo registrado';
+    final background = switch (row.estado) {
+      'Cubierto' => AppTheme.successBackground,
+      'Pendiente' => AppTheme.warningBackground,
+      'Vencido' => AppTheme.dangerBackground,
+      _ => AppTheme.surfaceSecondary,
+    };
+
+    Widget value(String label, String detail) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: theme.bodySmall?.copyWith(color: AppTheme.inkSecondary)),
+            Text(detail,
+                style: theme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+          ],
+        );
+
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.space3),
+      decoration: BoxDecoration(
+        color: monthly ? background : AppTheme.surface,
+        border: Border.all(color: AppTheme.line),
+        borderRadius: BorderRadius.circular(AppTheme.radiusField),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppTheme.space2,
+          runSpacing: AppTheme.space2,
+          children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                monthly
+                    ? period == null
+                        ? 'Sin período registrado'
+                        : _month(period)
+                    : type,
+                style: theme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              Text('Pago n.º ${row.numeroPago}', style: theme.bodySmall),
+            ]),
+            AppBadge(label: row.estado, tone: _tone(row.estado)),
+          ],
+        ),
+        const Divider(height: AppTheme.space5),
+        LayoutBuilder(builder: (context, constraints) {
+          const gap = AppTheme.space2;
+          final columns = constraints.maxWidth >= 760
+              ? 5
+              : constraints.maxWidth >= 460
+                  ? 3
+                  : constraints.maxWidth >= 235
+                      ? 2
+                      : 1;
+          final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+          return Wrap(spacing: gap, runSpacing: AppTheme.space2, children: [
+            for (final field in [
+              value('Importe esperado', _money(row.montoEsperado)),
+              value('Abonos validados', _money(row.montoAbonadoValidado)),
+              value(
+                  'Saldo pendiente',
+                  row.saldoPendienteConfirmado == null
+                      ? 'Sin confirmar'
+                      : _money(row.saldoPendienteConfirmado)),
+              value('Fecha esperada', contractDate(row.fechaEsperada)),
+              value('Vencimiento', contractDate(row.fechaVencimiento)),
+              if (!monthly && period != null)
+                value('Período', contractDate(period)),
+            ])
+              SizedBox(width: width, child: field),
+          ]);
+        }),
+      ]),
+    );
+  }
+
+  String _month(DateTime date) {
+    const months = [
+      'Enero',
+      'Febrero',
+      'Marzo',
+      'Abril',
+      'Mayo',
+      'Junio',
+      'Julio',
+      'Agosto',
+      'Septiembre',
+      'Octubre',
+      'Noviembre',
+      'Diciembre',
+    ];
+    return '${months[date.month - 1]} ${date.year}';
   }
 }
 

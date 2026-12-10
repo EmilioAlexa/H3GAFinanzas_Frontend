@@ -134,7 +134,7 @@ Future<void> main() async {
   }
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
-    for (final width in [390.0, 768.0, 1366.0, 1920.0]) {
+    for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
       testWidgets(
           'create switches all modalities at $width on $platform without overflow',
           (tester) async {
@@ -170,8 +170,14 @@ Future<void> main() async {
     await _select(tester, 'Cliente', 'Cliente prueba');
     await _select(tester, 'Asesor', 'Asesor prueba');
     await _select(tester, 'Tipo de servicio', 'M40');
-    await tester.enterText(_textField('Salario diario de cotización'), '-1');
-    await tester.enterText(_textField('Monto mensual'), '12.345');
+    final salary = _textField('Salario diario de cotización');
+    final monthly = _textField('Monto mensual');
+    await tester.enterText(salary, '12.');
+    await tester.enterText(monthly, '123.45');
+    await tester.enterText(monthly, '12.345');
+    expect(tester.widget<TextField>(monthly).controller!.text, '123.45');
+    await tester.enterText(monthly, '12.');
+
     final save = find.widgetWithText(FilledButton, 'Crear contrato');
     await tester.ensureVisible(save);
     await tester.tap(save);
@@ -279,10 +285,18 @@ Future<void> main() async {
             of: find.text('Resumen económico'),
             matching: find.byType(Container))
         .first;
-    expect(find.descendant(of: summary, matching: find.text('Monto total pactado')), findsNothing);
-    expect(find.descendant(of: summary, matching: find.text('Monto mensual')), findsNothing);
-    expect(find.descendant(of: summary, matching: find.text('Plazo')), findsNothing);
-    expect(find.descendant(of: summary, matching: find.text('Fecha de término estimada')), findsNothing);
+    expect(
+        find.descendant(
+            of: summary, matching: find.text('Monto total pactado')),
+        findsNothing);
+    expect(find.descendant(of: summary, matching: find.text('Monto mensual')),
+        findsNothing);
+    expect(find.descendant(of: summary, matching: find.text('Plazo')),
+        findsNothing);
+    expect(
+        find.descendant(
+            of: summary, matching: find.text('Fecha de término estimada')),
+        findsNothing);
     expect(find.text('14/01/2028'), findsNothing);
     expect(tester.takeException(), isNull);
   }, skip: AppEnv.demoMode);
@@ -352,18 +366,6 @@ Future<void> _mountDetail(WidgetTester tester, _Api api, double width) async {
   addTearDown(tester.view.resetDevicePixelRatio);
   // Preexisting ListTiles in Documents use a decorated parent. Exclude only
   // that diagnostic; retain the normal handler for overflow and all other errors.
-  final previous = FlutterError.onError;
-  FlutterError.onError = (details) {
-    if (details.exception is FlutterError &&
-        (details.exception as FlutterError).diagnostics.any((node) =>
-            node is ErrorSummary &&
-            node.toDescription() ==
-                'ListTile background color or ink splashes may be invisible.')) {
-      return;
-    }
-    previous?.call(details);
-  };
-  addTearDown(() => FlutterError.onError = previous);
   await tester.pumpWidget(ProviderScope(
       overrides: [
         authControllerProvider

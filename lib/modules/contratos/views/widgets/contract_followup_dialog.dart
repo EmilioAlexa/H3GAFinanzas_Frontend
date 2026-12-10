@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/utils/money_formatter.dart';
+import '../../../../core/utils/numeric_input.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
@@ -349,16 +350,30 @@ class _ContractFollowupDialogState
             }
           });
     }
+    final integer = f.kind == FollowupFieldKind.integer;
+    final percent = f.kind == FollowupFieldKind.percent;
+    final text = f.kind == FollowupFieldKind.text;
     return TextFormField(
         key: ValueKey('followup-${f.key}'),
+        inputFormatters: text
+            ? null
+            : [
+                NumericInput(
+                    integerDigits: integer
+                        ? 5
+                        : percent
+                            ? 3
+                            : 10,
+                    fractionDigits: integer ? 0 : 2),
+              ],
         controller: controller,
         enabled: !saving,
         minLines: f.kind == FollowupFieldKind.text ? 3 : 1,
         maxLines: f.kind == FollowupFieldKind.text ? 4 : 1,
         maxLength: f.kind == FollowupFieldKind.text ? 4000 : null,
-        keyboardType: f.kind == FollowupFieldKind.text
+        keyboardType: text
             ? TextInputType.multiline
-            : const TextInputType.numberWithOptions(decimal: true),
+            : TextInputType.numberWithOptions(decimal: !integer),
         decoration: InputDecoration(
             labelText: f.label,
             hintText: 'No registrado',
@@ -370,11 +385,17 @@ class _ContractFollowupDialogState
           if (raw.isEmpty || f.kind == FollowupFieldKind.text) return null;
           if (f.kind == FollowupFieldKind.integer) {
             final n = int.tryParse(raw);
-            return n != null && n >= 0 && n <= 32767
+            return RegExp(r'^\d{1,5}$').hasMatch(raw) && n != null && n <= 32767
                 ? null
                 : 'Indica un entero entre 0 y 32767.';
           }
-          if (!RegExp(r'^\d{1,10}(?:\.\d{1,2})?$').hasMatch(raw)) {
+          final pattern = percent
+              ? r'^\d{1,3}(?:\.\d{1,2})?$'
+              : r'^\d{1,10}(?:\.\d{1,2})?$';
+          if (!RegExp(pattern).hasMatch(raw)) {
+            if (percent) {
+              return 'Indica un porcentaje entre 0 y 100 con hasta dos decimales.';
+            }
             return 'Indica un importe no negativo con hasta dos decimales.';
           }
           if (f.kind == FollowupFieldKind.percent &&

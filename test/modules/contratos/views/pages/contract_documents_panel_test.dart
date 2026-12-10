@@ -35,6 +35,7 @@ void main() {
     await tester.pumpWidget(app(false));
     await tester.pumpAndSettle();
     expect(calls, 0);
+    expect(find.text('Adjuntar documento'), findsNothing);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetPhysicalSize);
@@ -45,6 +46,17 @@ void main() {
     expect(find.text('Ver documento'), findsOneWidget);
     expect(find.text('Descargar'), findsOneWidget);
     expect(calls, 1);
+    final header = find.text('Documentos y actividad');
+    final attach = find.widgetWithText(OutlinedButton, 'Adjuntar documento');
+    expect(tester.getRect(attach).bottom,
+        lessThan(tester.getRect(find.text('contrato.pdf')).top));
+    tester.view.physicalSize = const Size(1024, 844);
+    await tester.pumpAndSettle();
+    expect(
+        tester.getCenter(attach).dy, closeTo(tester.getCenter(header).dy, 1));
+    expect(
+        tester.getRect(attach).left, greaterThan(tester.getRect(header).right));
+    expect(tester.getSize(attach).width, lessThan(360));
     await tester.pump();
     expect(calls, 1);
     expect(tester.takeException(), isNull);

@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,8 @@ import '../../../../app/theme/app_theme.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/platform/file_platform_factory.dart';
 import '../../../../core/platform/selected_file.dart';
+import '../../../../core/utils/money_formatter.dart';
+import '../../../../core/utils/numeric_input.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_state_panel.dart';
@@ -78,8 +81,6 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
   String _saleType = 'Cambaceo';
   int? _saleTypeId;
   List<({int id, String name})> _saleTypes = [];
-  bool get _singlePayment =>
-      ['apd', 'm40-retroactiva'].contains(_selectedService?.clave);
   String get _effectiveScheme => AppEnv.demoMode
       ? _paymentScheme
       : switch (_selectedService?.clave) {
@@ -346,8 +347,9 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
                       ? [
                           _sectionCard(
                             number: '1',
-                            title: 'Observaciones',
-                            description: 'Actualiza las notas del contrato.',
+                            title: 'Edición contractual',
+                            description:
+                                'Revisa los campos disponibles antes de guardar.',
                             child: ContractEditFields(
                                 session: _editSession!,
                                 role: session.role,
@@ -563,6 +565,8 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
           if (hasSalary)
             _ContractGridItem(TextFormField(
               controller: _dailySalaryController,
+              inputFormatters: [NumericInput(integerDigits: 8)],
+              onChanged: (_) => setState(() {}),
               validator: (value) => _optionalMoney(value, integerDigits: 8),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
@@ -598,6 +602,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
             )),
             _ContractGridItem(TextFormField(
               controller: _monthlyAmountController,
+              inputFormatters: [NumericInput(integerDigits: 10)],
               validator: (value) => _optionalMoney(value, integerDigits: 10),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
@@ -707,6 +712,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
     DateTime selectedDate,
   ) {
     final editing = existing != null;
+    final saving = _saving || (_editSession?.saving ?? false);
 
     final clientName = _selectedClient?.name ?? existing?.clienteNombre ?? '—';
 
@@ -736,19 +742,17 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
           _summaryLine('Asesor', advisorName),
           if (!editing) ...[
             if (_hasContractualTerm) ...[
+              _summaryLine('Monto mensual',
+                  _summaryAmount(_monthlyAmountController, 10)),
               _summaryLine(
-                  'Monto mensual',
-                  _singlePayment
-                      ? 'No aplica'
-                      : _monthlyAmountController.text.trim().isEmpty
-                          ? 'Sin importe capturado'
-                          : '\$${_monthlyAmountController.text.trim()}'),
-              _summaryLine(
-                  'Termino estimado',
+                  'Término estimado',
                   _estimatedEndDate == null
                       ? 'Sin fecha registrada'
                       : DateFormat('dd/MM/yyyy').format(_estimatedEndDate!)),
             ],
+            if (['m40', 'm40-retroactiva'].contains(_selectedService?.clave))
+              _summaryLine(
+                  'Salario diario', _summaryAmount(_dailySalaryController, 8)),
             _summaryLine('Esquema', _effectiveScheme),
             _summaryLine(
                 'Tipo de venta',
@@ -784,7 +788,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
                   SizedBox(width: AppTheme.space2),
                   Expanded(
                     child: Text(
-                      'El folio definitivo se asignará al crear el contrato. El tipo de venta solo se guarda cuando existe soporte de la modalidad.',
+                      'Los cambios de condiciones y estado requieren autorización y quedan en el historial.',
                       style: TextStyle(color: AppTheme.warning, fontSize: 11),
                     ),
                   ),
@@ -793,7 +797,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
             ),
           const SizedBox(height: AppTheme.space4),
           FilledButton(
-            onPressed: _saving ||
+            onPressed: saving ||
                     (!AppEnv.demoMode &&
                         !editing &&
                         (!_optionsAvailable ||
@@ -804,14 +808,24 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
             child: Text(editing ? 'Guardar cambios' : 'Crear contrato'),
           ),
           TextButton(
-            onPressed: () => context.go(
-              editing ? '/contratos/${existing.id}' : '/contratos',
-            ),
+            onPressed: saving
+                ? null
+                : () => context
+                    .go(editing ? '/contratos/${existing.id}' : '/contratos'),
             child: const Text('Cancelar'),
           ),
         ],
       ),
     );
+  }
+
+  String _summaryAmount(TextEditingController controller, int digits) {
+    final raw = controller.text.trim();
+    if (raw.isEmpty) return 'Sin importe capturado';
+    if (_optionalMoney(raw, integerDigits: digits) != null) {
+      return 'Revisa el importe';
+    }
+    return MoneyFormatter.format(Decimal.parse(raw));
   }
 
   Widget _summaryLine(String label, String value) => Padding(

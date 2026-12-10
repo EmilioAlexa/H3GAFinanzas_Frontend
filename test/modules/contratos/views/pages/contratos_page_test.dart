@@ -48,6 +48,75 @@ Future<void> main() async {
     tester.view.resetDevicePixelRatio();
   });
 
+  testWidgets('Por finalizar combines with conditions and resets pagination',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1500, 950);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dio = Dio();
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      handler.resolve(Response(requestOptions: request, data: {
+        'data': [
+          for (var i = 0; i < 8; i++)
+            {
+              'id': 'c$i',
+              'cliente_id': 'cliente',
+              'asesor_id': 'asesor',
+              'servicio_id': 1,
+              'folio': 'FOLIO-$i',
+              'fecha_contrato': '2026-01-01',
+              'creado_en': '2026-01-01',
+              'estado_contrato_id': 1,
+              'estados_contratos': {'nombre': i == 7 ? 'Cancelado' : 'Activo'},
+              'servicios': {
+                'nombre': i == 6 ? 'Modalidad 40' : 'Modalidad 10',
+                'codigo_folio': i == 6 ? 'M40' : 'M10'
+              },
+              'clientes': {'nombre': 'Cliente $i'},
+              'por_finalizar': i > 0 && i < 7,
+            }
+        ],
+        'pagination': {'totalPages': 1},
+      }));
+    }));
+    await tester.pumpWidget(ProviderScope(
+        overrides: [
+          authControllerProvider
+              .overrideWith((ref) => _ContratosAuthController()),
+          contratosRepositoryProvider.overrideWithValue(
+              ContratosRepository(demoMode: false, dio: dio)),
+        ],
+        child: MaterialApp(
+            theme: AppTheme.light,
+            home: const Scaffold(body: ContratosPage()))));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Mostrando 1–5 de 8 contratos'), findsOneWidget);
+    await tap(find.byTooltip('Página siguiente'));
+    expect(find.text('Mostrando 6–8 de 8 contratos'), findsOneWidget);
+    await tap(find.text('Filtros'));
+    await tap(find.text('Cualquier término'));
+    await tap(find.text('Por finalizar (30 días)').last);
+    expect(find.text('Mostrando 1–5 de 6 contratos'), findsOneWidget);
+    expect(find.text('FOLIO-0'), findsNothing);
+    await tap(find.text('Todos los servicios'));
+    await tap(find.text('Modalidad 40').last);
+    await tap(find.text('Todos los estados'));
+    await tap(find.text('Activo').last);
+    await tester.enterText(
+        find.byKey(const Key('contratos-search')), 'Cliente 6');
+    await tester.pumpAndSettle();
+    expect(find.text('FOLIO-6'), findsOneWidget);
+    expect(find.text('FOLIO-7'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, skip: AppEnv.demoMode);
+
   testWidgets('service catalog displays the four demo service categories',
       (tester) async {
     tester.view.devicePixelRatio = 1;

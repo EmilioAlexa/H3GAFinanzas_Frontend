@@ -546,7 +546,7 @@ Future<void> main() async {
     expect(tester.takeException(), isNull);
   }, skip: AppEnv.demoMode);
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
-    for (final width in [390.0, 768.0, 1366.0, 1920.0]) {
+    for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
       for (final code in ['APD', 'M10', 'M40', 'M40R']) {
         testWidgets(
             '$code followup adapts at $width $platform without overflow',
@@ -623,18 +623,6 @@ Future<void> _mount(WidgetTester tester, _Api api,
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   api.role = role;
-  final previous = FlutterError.onError;
-  FlutterError.onError = (details) {
-    if (details.exception is FlutterError &&
-        (details.exception as FlutterError).diagnostics.any((node) =>
-            node is ErrorSummary &&
-            node.toDescription() ==
-                'ListTile background color or ink splashes may be invisible.')) {
-      return;
-    }
-    previous?.call(details);
-  };
-  addTearDown(() => FlutterError.onError = previous);
   final router = GoRouter(initialLocation: '/contratos/c', routes: [
     GoRoute(
         path: '/contratos/c',

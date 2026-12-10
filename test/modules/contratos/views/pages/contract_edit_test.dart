@@ -327,7 +327,7 @@ Future<void> main() async {
     expect(tester.takeException(), isNull);
   }, skip: AppEnv.demoMode);
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
-    for (final width in [390.0, 1366.0, 1920.0]) {
+    for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
       for (final modal in [false, true]) {
         testWidgets(
             'correction fields $platform $width modal=$modal stay inside editor',
@@ -355,7 +355,7 @@ Future<void> main() async {
     }
   }
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
-    for (final width in [390.0, 1366.0, 1920.0]) {
+    for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
       for (final modal in [false, true]) {
         testWidgets('edit $width $platform modal=$modal has no overflow',
             (tester) async {
@@ -407,18 +407,6 @@ Future<void> _mount(WidgetTester tester, _Api api,
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   // Existing detail ListTiles have an unrelated decoration diagnostic. Keep overflow checks.
-  final previous = FlutterError.onError;
-  FlutterError.onError = (details) {
-    if (details.exception is FlutterError &&
-        (details.exception as FlutterError).diagnostics.any((node) =>
-            node is ErrorSummary &&
-            node.toDescription() ==
-                'ListTile background color or ink splashes may be invisible.')) {
-      return;
-    }
-    previous?.call(details);
-  };
-  addTearDown(() => FlutterError.onError = previous);
   final id = demo ? ContratosDemoFixtures.contracts.first.id : 'c';
   final router = GoRouter(
       initialLocation: modal ? '/contratos/$id' : '/contratos/$id/editar',

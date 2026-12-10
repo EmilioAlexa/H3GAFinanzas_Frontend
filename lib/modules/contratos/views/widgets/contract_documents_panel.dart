@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../core/platform/file_platform_factory.dart';
 import '../../models/contract_document_model.dart';
 import '../../repositories/contratos_repository.dart';
@@ -96,12 +97,39 @@ class _State extends ConsumerState<ContractDocumentsPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final heading = LayoutBuilder(builder: (context, constraints) {
+      final title = Text('Documentos y actividad',
+          style: Theme.of(context).textTheme.titleLarge);
+      if (!widget.ready) return title;
+      final attach = OutlinedButton.icon(
+        onPressed: _busy ? null : _add,
+        icon: const Icon(Icons.attach_file),
+        label: Text(_busy ? 'Procesando…' : 'Adjuntar documento'),
+      );
+      if (constraints.maxWidth >= 500) {
+        return Row(children: [
+          Expanded(child: title),
+          const SizedBox(width: AppTheme.space3),
+          attach,
+        ]);
+      }
+      return Wrap(
+        spacing: AppTheme.space3,
+        runSpacing: AppTheme.space2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [title, attach],
+      );
+    });
     if (!widget.ready) {
-      return const ListTile(
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        heading,
+        const Divider(height: AppTheme.space6),
+        const ListTile(
           leading: Icon(Icons.description_outlined),
           title: Text('Documentos contractuales'),
-          subtitle: Text(
-              'Pendiente de instalar y verificar el esquema de documentos'));
+          subtitle: Text('La carga de documentos aún no está habilitada.'),
+        ),
+      ]);
     }
     final pending = ref
         .watch(contratosRepositoryProvider)
@@ -110,6 +138,8 @@ class _State extends ConsumerState<ContractDocumentsPanel> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          heading,
+          const Divider(height: AppTheme.space6),
           ref.watch(contractDocumentsProvider(widget.contractId)).when(
               loading: () => const LinearProgressIndicator(),
               error: (e, s) => TextButton(
@@ -150,10 +180,6 @@ class _State extends ConsumerState<ContractDocumentsPanel> {
                 onPressed: _busy ? null : _retry,
                 child: const Text('Reintentar documentos pendientes'))
           ],
-          OutlinedButton.icon(
-              onPressed: _busy ? null : _add,
-              icon: const Icon(Icons.attach_file),
-              label: Text(_busy ? 'Procesando...' : 'Adjuntar documento')),
         ]);
   }
 }

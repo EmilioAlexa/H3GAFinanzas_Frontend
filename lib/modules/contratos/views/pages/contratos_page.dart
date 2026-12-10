@@ -19,6 +19,7 @@ import '../../../auth/auth.dart';
 import '../../controllers/contratos_controller.dart';
 import '../../models/contrato_model.dart';
 import '../../models/estados_operativos.dart';
+import '../presentation/contract_state_tone.dart';
 import '../presentation/contratos_resumen_presentacion.dart';
 import '../presentation/contratos_resumen_provider.dart';
 
@@ -38,6 +39,7 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
   Set<String> _serviceNames = {};
   static const _pageSize = 5;
   int _page = 1;
+  bool _endingSoon = false;
 
   @override
   void dispose() {
@@ -177,6 +179,7 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
   }
 
   bool _matches(ContratoModel contract) {
+    if (_endingSoon && !contract.porFinalizar) return false;
     final query = _query.trim().toLowerCase();
     final matchesQuery = query.isEmpty ||
         contract.folio.toLowerCase().contains(query) ||
@@ -348,6 +351,18 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
         _page = 1;
       }),
     );
+    final endingSoon = AppFilterDropdown<bool>(
+      label: 'Terminación contractual',
+      value: _endingSoon,
+      items: const [
+        DropdownMenuItem(value: false, child: Text('Cualquier término')),
+        DropdownMenuItem(value: true, child: Text('Por finalizar (30 días)')),
+      ],
+      onChanged: (value) => setState(() {
+        _endingSoon = value ?? false;
+        _page = 1;
+      }),
+    );
     if (size == WindowSizeClass.compacto) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -362,6 +377,7 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
             service,
             const SizedBox(height: AppTheme.space2),
             status,
+            if (!AppEnv.demoMode) endingSoon,
           ],
         ],
       );
@@ -375,6 +391,7 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
         if (filtersVisible) ...[
           SizedBox(width: 220, child: service),
           SizedBox(width: 210, child: status),
+          if (!AppEnv.demoMode) SizedBox(width: 230, child: endingSoon),
         ],
       ],
     );
@@ -428,15 +445,8 @@ class _ContratosPageState extends ConsumerState<ContratosPage> {
         ),
       );
 
-  Widget _statusBadge(String status) {
-    final tone = switch (status) {
-      'Activo' => AppBadgeTone.success,
-      'Pago pendiente' || 'En proceso' => AppBadgeTone.warning,
-      'Pausado' => AppBadgeTone.danger,
-      _ => AppBadgeTone.neutral,
-    };
-    return AppBadge(label: status, tone: tone);
-  }
+  Widget _statusBadge(String status) =>
+      AppBadge(label: status, tone: contractStateTone(status));
 
   String _date(DateTime date) => '${date.day.toString().padLeft(2, '0')}/'
       '${date.month.toString().padLeft(2, '0')}/${date.year}';

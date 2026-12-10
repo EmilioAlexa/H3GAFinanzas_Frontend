@@ -20,6 +20,7 @@ import '../../../pagos/fixtures/pagos_demo_fixtures.dart';
 import '../../../pagos/models/pago_model.dart';
 import '../../controllers/contratos_controller.dart';
 import '../../models/contrato_model.dart';
+import '../presentation/contract_state_tone.dart';
 import '../presentation/contractual_calendar.dart';
 import '../widgets/contract_detail_activity.dart';
 import '../widgets/contract_documents_panel.dart';
@@ -182,7 +183,7 @@ class ContratoDetallePage extends ConsumerWidget {
                   SizedBox(
                     width: compact
                         ? constraints.maxWidth
-                        : constraints.maxWidth - 336,
+                        : constraints.maxWidth - 320 - AppTheme.space4,
                     child: _infoCard(context, contract),
                   ),
                   SizedBox(
@@ -203,18 +204,6 @@ class ContratoDetallePage extends ConsumerWidget {
                       id: contract.id, code: contract.codigoServicio)),
           const SizedBox(height: AppTheme.space4),
           _documentsActivity(context, contract),
-          if ((AppEnv.demoMode && contract.servicioId == 50) ||
-              (!AppEnv.demoMode && contract.codigoServicio == 'APD')) ...[
-            const SizedBox(height: AppTheme.space4),
-            AppEnv.demoMode
-                ? _penaltiesCard(context, ref, role, contract, canEdit)
-                : _card(
-                    child: ContractScheduleSection(
-                        id: contract.id,
-                        code: contract.codigoServicio,
-                        penalties: true,
-                        role: role)),
-          ],
         ],
       ),
     );
@@ -246,7 +235,7 @@ class ContratoDetallePage extends ConsumerWidget {
               alignment: Alignment.centerLeft,
               child: AppBadge(
                 label: contract.estadoNombre,
-                tone: _tone(contract.estadoNombre),
+                tone: contractStateTone(contract.estadoNombre),
               ),
             ),
           ],
@@ -338,11 +327,6 @@ class ContratoDetallePage extends ConsumerWidget {
                               : 'No registrado')),
                 _field('Fecha de término estimada', _termDate(contract)),
               ],
-              // _field(
-              //     'Saldo pendiente',
-              //     AppEnv.demoMode
-              //         ? MoneyFormatter.format(balance)
-              //         : 'Pendiente de integración'),
             ],
           ),
         ],
@@ -523,13 +507,13 @@ class ContratoDetallePage extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Documentos y actividad',
-                style: Theme.of(context).textTheme.titleLarge),
-            const Divider(height: AppTheme.space6),
             if (!AppEnv.demoMode)
               ContractDocumentsPanel(
                   contractId: contract.id, ready: contract.documentsReady)
-            else
+            else ...[
+              Text('Documentos y actividad',
+                  style: Theme.of(context).textTheme.titleLarge),
+              const Divider(height: AppTheme.space6),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.description_outlined,
@@ -549,6 +533,7 @@ class ContratoDetallePage extends ConsumerWidget {
                       signedDocument == null ? DemoEvidenceAssets.pdf : null,
                 ),
               ),
+            ],
             const Divider(height: 1),
             if (!AppEnv.demoMode)
               ContractPaymentsRow(id: contract.id)
@@ -714,66 +699,6 @@ class ContratoDetallePage extends ConsumerWidget {
   String _fileExtension(String name) =>
       name.contains('.') ? name.split('.').last : 'Archivo';
 
-  Widget _penaltiesCard(
-    BuildContext context,
-    WidgetRef ref,
-    UserRole role,
-    ContratoModel contract,
-    bool canEdit,
-  ) {
-    final penalties = ref
-        .read(contratosControllerProvider(role).notifier)
-        .penaltiesFor(contract.id);
-
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppTheme.space3,
-            runSpacing: AppTheme.space2,
-            children: [
-              Text('Penalizaciones',
-                  style: Theme.of(context).textTheme.titleLarge),
-              FilledButton.icon(
-                onPressed: AppEnv.demoMode && canEdit
-                    ? () => _showPenaltyDialog(context, ref, role, contract)
-                    : null,
-                icon: const Icon(Icons.add),
-                label: const Text('Registrar penalización'),
-              ),
-            ],
-          ),
-          const Divider(height: AppTheme.space6),
-          if (penalties.isEmpty)
-            const Text(AppEnv.demoMode
-                ? 'No hay penalizaciones asignadas a este contrato.'
-                : 'Sin penalizaciones registradas')
-          else
-            for (final penalty in penalties)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(penalty.concepto,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(
-                    '${_date(penalty.fecha)}${penalty.observaciones == null ? '' : ' Â· ${penalty.observaciones}'}'),
-                trailing: Wrap(
-                  spacing: AppTheme.space2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    AppBadge(label: penalty.estado, tone: AppBadgeTone.warning),
-                    Text(MoneyFormatter.format(penalty.monto),
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                  ],
-                ),
-              ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _showEditDialog(
     BuildContext context,
     WidgetRef ref,
@@ -783,83 +708,6 @@ class ContratoDetallePage extends ConsumerWidget {
     await showDialog<void>(
         context: context,
         builder: (_) => ContractEditDialog(contract: contract, role: role));
-  }
-
-  Future<void> _showPenaltyDialog(
-    BuildContext context,
-    WidgetRef ref,
-    UserRole role,
-    ContratoModel contract,
-  ) async {
-    var concept = '';
-
-    var amount = '';
-
-    var observations = '';
-
-    final key = GlobalKey<FormState>();
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AppDialog(
-        title: 'Registrar penalización',
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (!key.currentState!.validate()) return;
-
-              key.currentState!.save();
-
-              ref
-                  .read(contratosControllerProvider(role).notifier)
-                  .createPenaltyDemo(
-                    contractId: contract.id,
-                    concepto: concept,
-                    monto: _parseDecimal(amount)!,
-                    fecha: DateTime.now(),
-                    estado: 'Pendiente',
-                    observaciones: observations.isEmpty ? null : observations,
-                  );
-
-              Navigator.pop(dialogContext);
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-        child: Form(
-          key: key,
-          child: Column(
-            children: [
-              TextFormField(
-                decoration:
-                    const InputDecoration(labelText: 'Concepto o motivo *'),
-                validator: _required,
-                onSaved: (value) => concept = value?.trim() ?? '',
-              ),
-              const SizedBox(height: AppTheme.space3),
-              TextFormField(
-                decoration: const InputDecoration(labelText: 'Monto *'),
-                keyboardType: TextInputType.number,
-                validator: (value) => _parseDecimal(value?.trim() ?? '') == null
-                    ? 'Escribe un monto vÃ¡lido'
-                    : null,
-                onSaved: (value) => amount = value?.trim() ?? '',
-              ),
-              const SizedBox(height: AppTheme.space3),
-              TextFormField(
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Observaciones'),
-                onSaved: (value) => observations = value?.trim() ?? '',
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _card({required Widget child}) => Container(
@@ -884,24 +732,6 @@ class ContratoDetallePage extends ConsumerWidget {
           ],
         ),
       );
-
-  AppBadgeTone _tone(String status) => switch (status) {
-        'Activo' => AppBadgeTone.success,
-        'En proceso' || 'Pago pendiente' => AppBadgeTone.warning,
-        'Pausado' => AppBadgeTone.danger,
-        _ => AppBadgeTone.neutral,
-      };
-
-  Decimal? _parseDecimal(String value) {
-    try {
-      return Decimal.parse(value);
-    } on FormatException {
-      return null;
-    }
-  }
-
-  String? _required(String? value) =>
-      value == null || value.trim().isEmpty ? 'Campo obligatorio' : null;
 
   String _date(DateTime date) => '${date.day.toString().padLeft(2, '0')}/'
       '${date.month.toString().padLeft(2, '0')}/${date.year}';

@@ -7,10 +7,10 @@ import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/utils/money_formatter.dart';
+import '../../../../core/utils/numeric_input.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_state_panel.dart';
-import '../../../../core/widgets/app_text_field.dart';
 import '../../../auth/auth.dart';
 import '../../../contratos/contratos.dart';
 import '../../controllers/pago_options_controller.dart';
@@ -70,194 +70,285 @@ class _PagoProgramadoFormPageState
         : options?.contracts ?? <ContratoModel>[];
     final selectedContract =
         contracts.where((e) => e.id == _contractId).firstOrNull;
-    final isApd = selectedContract?.servicioNombre.toLowerCase() == 'apd';
-    final isPenalty = options?.chargeTypes
-            .where((e) => e.id == _chargeTypeId)
-            .any((e) =>
-                e.name.toLowerCase().replaceAll('ó', 'o') == 'penalizacion') ??
-        false;
-    return SingleChildScrollView(
-        padding: const EdgeInsets.all(AppTheme.space6),
-        child: Form(
-          key: _formKey,
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            AppPageHeader(
-                eyebrow: 'Cobro esperado',
-                title: 'Programar pago',
-                description: 'Agrega un cobro esperado a un contrato.',
-                actions: [
-                  TextButton.icon(
-                      onPressed: () => context.go('/pagos-programados'),
-                      icon: const Icon(Icons.close),
-                      label: const Text('Cancelar'))
-                ]),
-            const AppNotice(
-                text:
-                    'Los pagos programados son previsiones y no generan automáticamente un pago. No se simulan recurrencias ni vencimientos calculados.'),
-            const SizedBox(height: AppTheme.space4),
-            _section(context, 'Datos del cobro', [
-              DropdownButtonFormField<String>(
-                  initialValue: _contractId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Contrato *'),
-                  items: contracts
-                      .map((c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text('${c.folio} · ${c.clienteNombre}',
-                              overflow: TextOverflow.ellipsis)))
-                      .toList(),
-                  onChanged: (value) => setState(() {
-                        _contractId = value;
-                        _classification = null;
-                        _beneficiaryAmount.clear();
-                      }),
-                  validator: (value) =>
-                      value == null ? 'Selecciona un contrato.' : null),
-              const SizedBox(height: AppTheme.space3),
-              if (!AppEnv.demoMode) ...[
-                DropdownButtonFormField<int>(
-                    initialValue: _chargeTypeId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                        labelText: 'Tipo de cobro (opcional)'),
-                    items: [
-                      const DropdownMenuItem<int>(
-                          value: null, child: Text('Sin tipo específico')),
-                      for (final type in options?.chargeTypes ?? <PagoOption>[])
-                        DropdownMenuItem(value: type.id, child: Text(type.name))
-                    ],
-                    onChanged: (value) => setState(() {
-                          _chargeTypeId = value;
-                          _penaltyReason.clear();
-                        })),
-                if (isPenalty)
-                  TextFormField(
-                      controller: _penaltyReason,
-                      maxLength: 1000,
-                      decoration: const InputDecoration(
-                          labelText: 'Motivo de penalización *'),
-                      validator: (value) =>
-                          value == null || value.trim().isEmpty
-                              ? 'Indica el motivo.'
-                              : null),
-                TextFormField(
-                    controller: _duplicateReason,
-                    maxLength: 1000,
-                    decoration: const InputDecoration(
-                        labelText:
-                            'Justificación de duplicado (si corresponde)')),
-                if (isApd) ...[
-                  DropdownButtonFormField<String>(
-                      initialValue: _classification,
-                      decoration: const InputDecoration(
-                          labelText: 'Clasificación APD (opcional)'),
-                      items: const [
-                        DropdownMenuItem<String>(
-                            value: null, child: Text('Sin clasificación')),
-                        DropdownMenuItem(
-                            value: 'TOPADO', child: Text('Topado')),
-                        DropdownMenuItem(
-                            value: 'NO_TOPADO', child: Text('No topado'))
-                      ],
-                      onChanged: (value) =>
-                          setState(() => _classification = value)),
-                  TextFormField(
-                      controller: _beneficiaryAmount,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                          labelText:
-                              'Importe recibido por beneficiario APD (opcional)'),
-                      validator: (value) => value == null ||
-                              value.trim().isEmpty ||
-                              RegExp(r'^\d{1,10}(\.\d{1,2})?$')
-                                  .hasMatch(value.trim())
-                          ? null
-                          : 'Importe inválido.'),
-                ],
-              ],
-              AppTextField(
-                  controller: _number,
-                  label: 'Número de pago *',
-                  keyboardType: TextInputType.number,
-                  validator: (value) {
-                    final number = int.tryParse(value ?? '');
-                    return number == null || number < 1 || number > 32767
-                        ? 'Ingresa un número entre 1 y 32767.'
-                        : null;
+    final isApd = selectedContract?.codigoServicio == 'APD' ||
+        (AppEnv.demoMode &&
+            selectedContract?.servicioNombre.toLowerCase() == 'apd');
+    final chargeTypes = (options?.chargeTypes ?? <PagoOption>[])
+        .where((type) => isApd || !_isPenalty(type))
+        .toList();
+    final chargeType =
+        chargeTypes.where((type) => type.id == _chargeTypeId).firstOrNull;
+    final isPenalty = chargeType != null && _isPenalty(chargeType);
+    final canSave = !_saving &&
+        (AppEnv.demoMode || options != null && contracts.isNotEmpty);
+    final form = Form(
+      key: _formKey,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const AppPageHeader(
+            eyebrow: 'Cobro esperado',
+            title: 'Programar pago',
+            description: 'Agrega un cobro esperado a un contrato.'),
+        const AppNotice(
+            text:
+                'Programa un cobro esperado. Los abonos se registran en Pagos recibidos.'),
+        const SizedBox(height: AppTheme.space4),
+        _section(context, 'Datos del cobro', [
+          DropdownButtonFormField<String>(
+              initialValue: selectedContract?.id,
+              key: ValueKey('contrato-${selectedContract?.id}'),
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Contrato *'),
+              items: contracts
+                  .map((c) => DropdownMenuItem(
+                      value: c.id,
+                      child: Text('${c.folio} · ${c.clienteNombre}',
+                          overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (value) => setState(() {
+                    _contractId = value;
+                    final changed =
+                        contracts.where((c) => c.id == value).firstOrNull;
+                    if (changed?.codigoServicio != 'APD' &&
+                        (options?.chargeTypes.any((type) =>
+                                type.id == _chargeTypeId && _isPenalty(type)) ??
+                            false)) {
+                      _chargeTypeId = null;
+                      _penaltyReason.clear();
+                    }
+                    _classification = null;
+                    _beneficiaryAmount.clear();
                   }),
-              const SizedBox(height: AppTheme.space3),
-              AppTextField(
-                  controller: _amount,
-                  label: 'Monto esperado (opcional)',
+              validator: (value) =>
+                  selectedContract == null ? 'Selecciona un contrato.' : null),
+          if (selectedContract != null)
+            Padding(
+                padding: const EdgeInsets.only(top: AppTheme.space2),
+                child: Text(selectedContract.servicioNombre,
+                    style: Theme.of(context).textTheme.bodySmall)),
+          const SizedBox(height: AppTheme.space3),
+          _fields([
+            TextFormField(
+                controller: _number,
+                inputFormatters: [
+                  NumericInput(integerDigits: 5, fractionDigits: 0)
+                ],
+                decoration: const InputDecoration(
+                    labelText: 'Número de pago *', errorMaxLines: 2),
+                keyboardType: TextInputType.number,
+                validator: (value) {
+                  final number = int.tryParse(value ?? '');
+                  return number == null || number < 1 || number > 32767
+                      ? 'Ingresa un número entre 1 y 32767.'
+                      : null;
+                }),
+            TextFormField(
+                controller: _amount,
+                inputFormatters: [NumericInput(integerDigits: 10)],
+                decoration: InputDecoration(
+                  labelText: isPenalty
+                      ? 'Monto esperado *'
+                      : 'Monto esperado (opcional)',
+                  errorMaxLines: 3,
+                  prefixText: '\$',
+                ),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                validator: (value) {
+                  final text = value?.trim() ?? '';
+                  if (text.isEmpty) {
+                    return isPenalty ? 'Indica el monto.' : null;
+                  }
+                  if (!RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(text)) {
+                    return 'Ingresa hasta 10 enteros y 2 decimales.';
+                  }
+                  return Decimal.parse(text) > Decimal.zero
+                      ? null
+                      : 'El monto esperado debe ser mayor que cero.';
+                }),
+            if (!AppEnv.demoMode)
+              DropdownButtonFormField<int>(
+                  initialValue: chargeType?.id,
+                  key: ValueKey('tipo-${chargeType?.id}'),
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                      labelText: 'Tipo de cobro (opcional)'),
+                  items: [
+                    const DropdownMenuItem<int>(
+                        value: null, child: Text('Sin tipo específico')),
+                    for (final type in chargeTypes)
+                      DropdownMenuItem(value: type.id, child: Text(type.name))
+                  ],
+                  onChanged: (value) => setState(() {
+                        _chargeTypeId = value;
+                        _penaltyReason.clear();
+                      })),
+          ], maxColumns: AppEnv.demoMode ? 2 : 3),
+          const SizedBox(height: AppTheme.space3),
+          _fields([
+            _datePicker(isPenalty ? 'Fecha esperada *' : 'Fecha esperada',
+                _expected, (date) => setState(() => _expected = date)),
+            _datePicker(
+                AppEnv.demoMode
+                    ? 'Fecha de vencimiento'
+                    : 'Fecha de vencimiento *',
+                _due,
+                (date) => setState(() => _due = date)),
+            _datePicker('Período (opcional)', _period,
+                (date) => setState(() => _period = date)),
+          ], maxColumns: 3),
+          if (!AppEnv.demoMode) ...[
+            const SizedBox(height: AppTheme.space3),
+            if (isPenalty)
+              TextFormField(
+                  controller: _penaltyReason,
+                  maxLength: 1000,
+                  decoration: const InputDecoration(
+                      labelText: 'Motivo de penalización *'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Indica el motivo.'
+                      : null),
+            const SizedBox(height: AppTheme.space3),
+            TextFormField(
+                controller: _duplicateReason,
+                minLines: 2,
+                maxLines: 3,
+                maxLength: 1000,
+                decoration: const InputDecoration(
+                    labelText: 'Justificación de duplicado (si corresponde)')),
+          ],
+        ]),
+        if (isApd && !AppEnv.demoMode) ...[
+          const SizedBox(height: AppTheme.space4),
+          _section(context, 'Datos APD', [
+            _fields([
+              DropdownButtonFormField<String>(
+                  initialValue: _classification,
+                  key: ValueKey(_classification),
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                      labelText: 'Clasificación APD (opcional)'),
+                  items: const [
+                    DropdownMenuItem<String>(
+                        value: null, child: Text('Sin clasificación')),
+                    DropdownMenuItem(value: 'TOPADO', child: Text('Topado')),
+                    DropdownMenuItem(
+                        value: 'NO_TOPADO', child: Text('No topado'))
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _classification = value)),
+              TextFormField(
+                  controller: _beneficiaryAmount,
+                  inputFormatters: [NumericInput(integerDigits: 10)],
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) return null;
-                    try {
-                      final d = Decimal.parse(value.trim());
-                      if (d < Decimal.zero ||
-                          (value.contains('.') &&
-                              value.split('.').last.length > 2)) {
-                        return 'Monto inválido (máximo dos decimales).';
-                      }
-                    } on FormatException {
-                      return 'Ingresa un monto válido.';
-                    }
-                    return null;
-                  }),
-              const SizedBox(height: AppTheme.space2),
-              _datePicker('Fecha esperada', _expected,
-                  (date) => setState(() => _expected = date)),
-              _datePicker('Fecha de vencimiento', _due,
-                  (date) => setState(() => _due = date)),
-              _datePicker('Periodo (opcional)', _period,
-                  (date) => setState(() => _period = date)),
+                  decoration: const InputDecoration(
+                      labelText: 'Importe recibido por el beneficiario',
+                      helperText: 'Opcional'),
+                  validator: (value) => value == null ||
+                          value.trim().isEmpty ||
+                          RegExp(r'^\d{1,10}(\.\d{1,2})?$')
+                              .hasMatch(value.trim())
+                      ? null
+                      : 'Importe inválido.'),
             ]),
-            const SizedBox(height: AppTheme.space4),
-            if (!AppEnv.demoMode) ...[
-              if (optionsState?.isLoading == true)
-                const Text('Cargando opciones…'),
-              if (optionsState?.hasError == true)
-                Text(ApiErrorModel.fromObject(optionsState!.error!).message),
-              if (options?.chargeError != null)
-                const Text(
-                    'No se pudieron consultar los tipos de cobro. Puedes reintentar la carga.'),
-              if (contracts.isEmpty) const Text('Sin contratos disponibles.'),
-              TextButton(
-                  onPressed: () =>
-                      ref.invalidate(pagoOptionsProvider(session.role)),
-                  child: const Text('Actualizar opciones')),
-            ],
-            FilledButton.icon(
-                onPressed: _saving ||
-                        (!AppEnv.demoMode &&
-                            (options == null || contracts.isEmpty))
-                    ? null
-                    : () => _save(session.role, contracts),
-                icon: const Icon(Icons.event_available),
-                label: const Text('Guardar programación')),
           ]),
-        ));
+        ],
+        const SizedBox(height: AppTheme.space4),
+        if (!AppEnv.demoMode) ...[
+          if (optionsState?.isLoading == true) const Text('Cargando opciones…'),
+          if (optionsState?.hasError == true)
+            Text(ApiErrorModel.fromObject(optionsState!.error!).message),
+          if (options?.chargeError != null)
+            const Text(
+                'No se pudieron consultar los tipos de cobro. Puedes reintentar la carga.'),
+          if (contracts.isEmpty) const Text('Sin contratos disponibles.'),
+          if (optionsState?.hasError == true || options?.chargeError != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: optionsState?.isLoading == true
+                    ? null
+                    : () => ref.invalidate(pagoOptionsProvider(session.role)),
+                child: const Text('Reintentar opciones'),
+              ),
+            ),
+        ],
+        Builder(builder: (context) {
+          final save = FilledButton.icon(
+            onPressed: canSave
+                ? () => _save(session.role, contracts, chargeType, isPenalty)
+                : null,
+            icon: const Icon(Icons.event_available),
+            label: const Text('Guardar programación'),
+          );
+          final cancel = OutlinedButton(
+            onPressed: _saving ? null : () => context.go('/pagos-programados'),
+            child: const Text('Cancelar'),
+          );
+          return Wrap(
+            alignment: WrapAlignment.end,
+            spacing: AppTheme.space3,
+            runSpacing: AppTheme.space2,
+            children: [cancel, save],
+          );
+        }),
+      ]),
+    );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppTheme.space6),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1320),
+          child: form,
+        ),
+      ),
+    );
   }
 
+  Widget _fields(List<Widget> fields, {int maxColumns = 2}) =>
+      LayoutBuilder(builder: (context, constraints) {
+        final columns = constraints.maxWidth < 520
+            ? 1
+            : maxColumns == 3 && constraints.maxWidth >= 800
+                ? 3
+                : 2;
+        final width =
+            (constraints.maxWidth - (columns - 1) * AppTheme.space3) / columns;
+        return Wrap(
+          spacing: AppTheme.space3,
+          runSpacing: AppTheme.space3,
+          children: [
+            for (final field in fields) SizedBox(width: width, child: field)
+          ],
+        );
+      });
+
+  bool _isPenalty(PagoOption type) =>
+      type.name.trim().toLowerCase().replaceAll('ó', 'o') == 'penalizacion';
+
   Widget _datePicker(
-          String label, DateTime? value, ValueChanged<DateTime?> onChanged) =>
-      ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(label),
-          subtitle: Text(
-              value == null ? 'Sin fecha' : MoneyFormatter.formatDate(value)),
-          trailing: const Icon(Icons.calendar_month),
-          onTap: () async {
-            final date = await showDatePicker(
-                context: context,
-                initialDate: value ?? DateTime.now(),
-                firstDate: DateTime(2000),
-                lastDate: DateTime(2100));
-            if (date != null) onChanged(date);
-          });
+      String label, DateTime? value, ValueChanged<DateTime?> onChanged) {
+    return TextFormField(
+      key: ValueKey((label, value)),
+      initialValue: value == null ? '' : MoneyFormatter.formatDate(value),
+      readOnly: true,
+      enabled: !_saving,
+      decoration: InputDecoration(
+        labelText: label,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        hintText: 'Sin fecha',
+        suffixIcon: const Icon(Icons.calendar_month_outlined),
+      ),
+      onTap: () async {
+        final date = await showDatePicker(
+            context: context,
+            initialDate: value ?? DateTime.now(),
+            firstDate: DateTime(2000),
+            lastDate: DateTime(2100));
+        if (mounted && date != null) onChanged(date);
+      },
+    );
+  }
 
   Widget _section(BuildContext context, String title, List<Widget> children) =>
       Container(
@@ -273,11 +364,17 @@ class _PagoProgramadoFormPageState
             ...children
           ]));
 
-  Future<void> _save(UserRole role, List<ContratoModel> contracts) async {
+  Future<void> _save(UserRole role, List<ContratoModel> contracts,
+      PagoOption? chargeType, bool isPenalty) async {
     if (!_formKey.currentState!.validate() || _saving) return;
     if (!AppEnv.demoMode && _due == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('La fecha de vencimiento es obligatoria.')));
+      return;
+    }
+    if (isPenalty && _expected == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Indica la fecha esperada de la penalización.')));
       return;
     }
     final contract = contracts.firstWhere((item) => item.id == _contractId);
@@ -292,17 +389,18 @@ class _PagoProgramadoFormPageState
           'contrato_id': contract.id,
           'numero_pago': int.parse(_number.text),
           'fecha_vencimiento': date(_due!),
-          if (_chargeTypeId != null) 'tipo_cobro_id': _chargeTypeId,
+          if (chargeType != null) 'tipo_cobro_id': chargeType.id,
           if (_expected != null) 'fecha_esperada': date(_expected!),
           if (amount != null) 'monto_esperado': amount.toString(),
           if (_period != null) 'periodo': date(_period!),
-          if (_penaltyReason.text.trim().isNotEmpty)
+          if (isPenalty && _penaltyReason.text.trim().isNotEmpty)
             'motivo_penalizacion': _penaltyReason.text.trim(),
           if (_duplicateReason.text.trim().isNotEmpty)
             'justificacion_duplicado': _duplicateReason.text.trim(),
-          if (_classification != null)
+          if (contract.codigoServicio == 'APD' && _classification != null)
             'clasificacion_tope_apd': _classification,
-          if (_beneficiaryAmount.text.trim().isNotEmpty)
+          if (contract.codigoServicio == 'APD' &&
+              _beneficiaryAmount.text.trim().isNotEmpty)
             'monto_recibido_beneficiario_apd': _beneficiaryAmount.text.trim(),
         });
         if (!mounted) return;

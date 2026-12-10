@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/numeric_input.dart';
 import '../../models/contract_state_change.dart';
 import '../../repositories/contratos_repository.dart';
 import '../presentation/contractual_calendar.dart';
@@ -157,9 +160,10 @@ class ContractCorrectionFields extends ConsumerWidget {
               TextFormField(
                   key: ValueKey('correction-$key'),
                   controller: controller,
+                  inputFormatters: [NumericInput(integerDigits: digits)],
                   enabled: enabled(key),
-                  decoration:
-                      InputDecoration(labelText: label, prefixText: '\$'),
+                  decoration: InputDecoration(
+                      labelText: label, prefixText: '\$', errorMaxLines: 2),
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => draft.changed(),
@@ -182,7 +186,8 @@ class ContractCorrectionFields extends ConsumerWidget {
                       suffixIcon: const Icon(Icons.calendar_month_outlined),
                       helperText: key == 'fecha_contrato' && !enabled(key)
                           ? data['motivo_bloqueo'] as String?
-                          : null),
+                          : null,
+                      helperMaxLines: 3),
                   onTap: () async {
                     final start = draft.start == null
                         ? DateTime.now()
@@ -211,44 +216,50 @@ class ContractCorrectionFields extends ConsumerWidget {
                       }
                     }
                   });
+          final fields = [
+            dateField(
+                'fecha_contrato', 'Fecha de inicio contractual', draft.start),
+            if (['M40', 'M40R'].contains(code))
+              amount('salario_diario', 'Salario diario de cotización',
+                  draft.salary, 8),
+            if (term) ...[
+              amount('monto_mensual', 'Monto mensual', draft.monthly, 10),
+              DropdownButtonFormField<String>(
+                  key: const Key('correction-period'),
+                  initialValue: draft.period,
+                  isExpanded: true,
+                  decoration:
+                      const InputDecoration(labelText: 'Periodo contratado'),
+                  items: {
+                    '6 meses',
+                    '12 meses',
+                    '24 meses',
+                    'Indefinido',
+                    if (draft.period != null) draft.period!
+                  }
+                      .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                      .toList(),
+                  onChanged:
+                      enabled('periodo_contrato') ? draft.setPeriod : null),
+              dateField('fecha_termino_estimada', 'Fecha de término estimada',
+                  draft.end),
+            ],
+          ];
           return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                dateField('fecha_contrato', 'Fecha de inicio contractual',
-                    draft.start),
-                const SizedBox(height: 12),
-                if (['M40', 'M40R'].contains(code)) ...[
-                  amount('salario_diario', 'Salario diario de cotización',
-                      draft.salary, 8),
-                  const SizedBox(height: 12)
-                ],
-                if (term) ...[
-                  amount('monto_mensual', 'Monto mensual', draft.monthly, 10),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                      key: const Key('correction-period'),
-                      initialValue: draft.period,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                          labelText: 'Periodo contratado'),
-                      items: {
-                        '6 meses',
-                        '12 meses',
-                        '24 meses',
-                        'Indefinido',
-                        if (draft.period != null) draft.period!
-                      }
-                          .map(
-                              (p) => DropdownMenuItem(value: p, child: Text(p)))
-                          .toList(),
-                      onChanged:
-                          enabled('periodo_contrato') ? draft.setPeriod : null),
-                  const SizedBox(height: 12),
-                  dateField('fecha_termino_estimada',
-                      'Fecha de término estimada', draft.end),
-                  const SizedBox(height: 12),
-                ],
+                LayoutBuilder(builder: (context, constraints) {
+                  const gap = AppTheme.space3;
+                  final width = constraints.maxWidth >= 580
+                      ? (constraints.maxWidth - gap) / 2
+                      : constraints.maxWidth;
+                  return Wrap(spacing: gap, runSpacing: gap, children: [
+                    for (final field in fields)
+                      SizedBox(width: width, child: field),
+                  ]);
+                }),
+                const SizedBox(height: AppTheme.space3),
                 if (code == 'APD') ...[
                   DropdownButtonFormField<int>(
                       key: const Key('correction-sale'),

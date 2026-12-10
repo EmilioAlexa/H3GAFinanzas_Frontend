@@ -31,6 +31,7 @@ class ContratoModel {
     this.tipoVentaNombre,
     this.esquemaPago,
     this.codigoServicio,
+    this.porFinalizar = false,
     this.documentsReady = false,
     this.documentos = const [],
     this.assignedToCurrentAdvisor = false,
@@ -46,6 +47,7 @@ class ContratoModel {
     }
 
     return ContratoModel(
+      porFinalizar: json['por_finalizar'] == true,
       documentsReady: (json['capacidades'] as Map?)?['documentos'] == true,
       id: json['id'] as String,
       clienteId: json['cliente_id'] as String,
@@ -124,6 +126,7 @@ class ContratoModel {
   final String? tipoVentaNombre;
   final String? esquemaPago;
   final String? codigoServicio;
+  final bool porFinalizar;
   final bool documentsReady;
   final List<SelectedFile> documentos;
   final DateTime creadoEn;

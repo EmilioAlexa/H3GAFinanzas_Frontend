@@ -61,7 +61,7 @@ void main() {
     expect(rows.single.saldoPendienteConfirmado, isNull);
   });
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
-    for (final width in [390.0, 768.0, 1366.0, 1920.0]) {
+    for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
       for (final code in ['APD', 'M10', 'M40', 'M40R']) {
         testWidgets('$code detail real obligations at $width $platform',
             (tester) async {
@@ -95,8 +95,8 @@ void main() {
             expect(api.requests.where((r) => r.path.endsWith('/historial')),
                 isEmpty);
             expect(api.requests.every((r) => r.method == 'GET'), true);
-            expect(find.text('Registrar penalización'),
-                code == 'APD' ? findsOneWidget : findsNothing);
+            expect(find.text('Registrar penalización'), findsNothing);
+            expect(find.text('Penalizaciones'), findsNothing);
           } finally {
             debugDefaultTargetPlatformOverride = null;
           }
@@ -113,8 +113,7 @@ void main() {
         (tester) async {
       final api = _Api('APD');
       await _mount(tester, api, role: role);
-      expect(find.text('Registrar penalización'),
-          role == UserRole.asesor ? findsNothing : findsOneWidget);
+      expect(find.text('Registrar penalización'), findsNothing);
       await tester.ensureVisible(find.text('Pagos realizados'));
       await tester.tap(find.text('Pagos realizados'));
       await tester.pumpAndSettle();
@@ -136,6 +135,22 @@ void main() {
       expect(api.requests.every((r) => r.method == 'GET'), true);
     }, skip: AppEnv.demoMode);
   }
+  testWidgets(
+      'monthly calendar displays only actual periods and missing balance',
+      (tester) async {
+    final api = _Api('M10')..monthly = true;
+    await _mount(tester, api, width: 1366);
+    expect(find.text('Calendario de mensualidades'), findsOneWidget);
+    expect(find.text('Diciembre 2026'), findsOneWidget);
+    expect(find.text('Sin período registrado'), findsOneWidget);
+    expect(find.text('Pago n.º 1'), findsOneWidget);
+    expect(find.text('Pago n.º 2'), findsOneWidget);
+    expect(find.text('Pago n.º 3'), findsNothing);
+    expect(find.text('Sin confirmar'), findsOneWidget);
+    expect(find.text('Cubierto'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: AppEnv.demoMode);
+
   testWidgets('related payment action opens its existing detail route',
       (tester) async {
     await _mount(tester, _Api('APD'));
@@ -172,16 +187,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sin pagos registrados'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
-  testWidgets(
-      'penalty navigates to the existing form without claiming a preselection',
-      (tester) async {
-    await _mount(tester, _Api('APD'));
-    await tester.ensureVisible(find.text('Registrar penalización'));
-    await tester.tap(find.text('Registrar penalización'));
-    await tester.pumpAndSettle();
-    expect(find.text('Destino programar pago'), findsOneWidget);
-    expect(find.textContaining('Selecciona el contrato APD'), findsOneWidget);
   }, skip: AppEnv.demoMode);
   testWidgets('errors are distinct from empty and retries do not write',
       (tester) async {
@@ -314,12 +319,23 @@ class _Api {
         }
         final schedules = r.path.endsWith('pagos-programados');
         final all = schedules
-            ? [
-                _schedule(
-                    's1', 1, 'Mensualidad', '100.00', 'Pendiente', '80.00'),
-                _schedule('s2', 2, 'Penalización', '0.00', 'Cubierto', '0.00'),
-                _schedule('s3', 3, 'Principal', null, 'Cancelado', null),
-              ]
+            ? monthly
+                ? [
+                    {
+                      ..._schedule(
+                          's1', 1, 'Mensualidad', '100.00', 'Cubierto', '0.00'),
+                      'periodo': '2026-12-01'
+                    },
+                    _schedule('s2', 2, 'Mensualidad', null,
+                        'Sin estado operativo', null),
+                  ]
+                : [
+                    _schedule(
+                        's1', 1, 'Mensualidad', '100.00', 'Pendiente', '80.00'),
+                    _schedule(
+                        's2', 2, 'Penalización', '0.00', 'Cubierto', '0.00'),
+                    _schedule('s3', 3, 'Principal', null, 'Cancelado', null),
+                  ]
             : [
                 for (var i = 1; i <= 3; i++)
                   {
@@ -365,7 +381,7 @@ class _Api {
   final String code;
   final dio = Dio();
   final requests = <RequestOptions>[];
-  bool paging = false, empty = false, fail = false;
+  bool paging = false, empty = false, fail = false, monthly = false;
   Map<String, dynamic> _schedule(String id, int number, String type,
           String? amount, String state, String? balance) =>
       {

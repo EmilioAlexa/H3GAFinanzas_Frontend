@@ -48,9 +48,13 @@ void main() {
               .where((b) => b.label == 'Activo')
               .every((b) => b.tone == AppBadgeTone.success),
           isTrue);
-      for (final name in ['Borrador', 'Finalizado', 'Cancelado']) {
-        expect(badges.singleWhere((b) => b.label == name).tone,
-            AppBadgeTone.neutral);
+      for (final entry in {
+        'Borrador': AppBadgeTone.neutral,
+        'Finalizado': AppBadgeTone.info,
+        'Cancelado': AppBadgeTone.danger,
+      }.entries) {
+        expect(
+            badges.singleWhere((b) => b.label == entry.key).tone, entry.value);
       }
       if (rows.length > 1) {
         expect(find.text('FOLIO-approval'), findsNothing);

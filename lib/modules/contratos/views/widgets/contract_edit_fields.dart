@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/config/env.dart';
+import '../../../../app/theme/app_theme.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../auth/auth.dart';
@@ -180,7 +181,8 @@ class ContractEditFields extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (!AppEnv.demoMode) ...[
-                  Text('Estado actual: ${session.currentState}'),
+                  Text('Estado actual: ${session.currentState}',
+                      style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 12),
                   if (administrative && active) ...[
                     DropdownButtonFormField<String>(
@@ -212,7 +214,8 @@ class ContractEditFields extends ConsumerWidget {
                           enabled: !session.saving,
                           maxLength: 1000,
                           decoration: const InputDecoration(
-                              labelText: 'Motivo de cancelación'),
+                              labelText: 'Motivo de cancelación',
+                              errorMaxLines: 2),
                           validator: (value) =>
                               value == null || value.trim().isEmpty
                                   ? 'Indica el motivo de cancelación.'
@@ -226,6 +229,7 @@ class ContractEditFields extends ConsumerWidget {
                       id: session.contractId,
                       draft: session.correction,
                       saving: session.saving),
+                if (administrative) const Divider(height: AppTheme.space5),
                 TextFormField(
                     controller: session.observations,
                     enabled: !session.saving,
