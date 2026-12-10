@@ -77,13 +77,16 @@ Future<void> main() async {
       final scheme = tester.widget<TextField>(find.byWidgetPredicate((w) =>
           w is TextField && w.decoration?.labelText == 'Esquema de pago'));
       expect(scheme.controller!.text, single ? 'Pago \u00fanico' : 'Mensual');
-      final amount = tester.widget<TextField>(find.byWidgetPredicate(
-          (w) => w is TextField && w.decoration?.labelText == 'Monto mensual'));
-      expect(amount.enabled, !single);
-      final salary = tester.widget<TextField>(find.byWidgetPredicate((w) =>
-          w is TextField &&
-          w.decoration?.labelText == 'Salario diario de cotizaci\u00f3n'));
-      expect(salary.enabled, code != 'APD');
+      expect(
+          find.byWidgetPredicate((w) =>
+              w is TextField && w.decoration?.labelText == 'Monto mensual'),
+          single ? findsNothing : findsOneWidget);
+      expect(
+          find.byWidgetPredicate((w) =>
+              w is TextField &&
+              w.decoration?.labelText == 'Salario diario de cotización'),
+          ['M40', 'M40R'].contains(code) ? findsOneWidget : findsNothing);
+      expect(find.text('Estado contractual'), findsNothing);
       final sale = find.byWidgetPredicate((w) =>
           w is DropdownButtonFormField<int> &&
           w.decoration.labelText == 'Tipo de venta');

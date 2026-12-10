@@ -1,10 +1,9 @@
 import 'dart:async';
-
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../../core/platform/selected_file.dart';
 import '../../auth/auth.dart';
+import '../models/contract_state_change.dart';
 import '../models/contrato_model.dart';
 import '../models/penalizacion_model.dart';
 import '../repositories/contratos_repository.dart';
@@ -51,6 +50,20 @@ class ContratosController
       String id, String? observations) async {
     final contract =
         await _repository.updateObservations(id, observations, _role);
+    if (mounted) await load();
+    return contract;
+  }
+
+  Future<Map<String, dynamic>?> correctConditions(
+      String id, Map<String, Object?> payload) async {
+    final options = await _repository.correctConditions(id, payload);
+    if (mounted) await load();
+    return options;
+  }
+
+  Future<ContratoModel> changeState(
+      String id, ContractStateChange change) async {
+    final contract = await _repository.changeState(id, change);
     if (mounted) await load();
     return contract;
   }

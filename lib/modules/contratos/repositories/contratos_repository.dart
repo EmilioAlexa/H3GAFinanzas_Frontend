@@ -9,8 +9,12 @@ import '../../../app/config/env.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/platform/selected_file.dart';
 import '../../auth/auth.dart';
+import '../../pagos/models/pago_model.dart';
+import '../../pagos/models/pago_programado_model.dart';
+import '../../pagos/repositories/pagos_repository.dart';
 import '../fixtures/contratos_demo_fixtures.dart';
 import '../models/contract_document_model.dart';
+import '../models/contract_state_change.dart';
 import '../models/contrato_model.dart';
 import '../models/penalizacion_model.dart';
 import '../models/servicio_model.dart';
@@ -59,6 +63,76 @@ class ContratosRepository {
       page++;
     }
     return rows;
+  }
+
+  Future<Map<String, dynamic>> followup(String id) async {
+    if (demoMode) throw StateError('Seguimiento disponible en modo real');
+    return (await dio!
+            .get<Map<String, dynamic>>('/finanzas/contratos/$id/seguimiento'))
+        .data!;
+  }
+
+  Future<Map<String, dynamic>> updateFollowup(
+          String id, Map<String, Object?> payload) async =>
+      (await dio!.patch<Map<String, dynamic>>(
+              '/finanzas/contratos/$id/seguimiento',
+              data: payload))
+          .data!;
+  Future<List<PagoProgramadoModel>> scheduledForContract(String id) async {
+    final rows = await PagosRepository(dio: dio)
+        .readAll('/finanzas/pagos-programados', filters: {'contrato_id': id});
+    return rows
+        .where((row) => row['contrato_id'] == id)
+        .map((row) => PagoProgramadoModel.fromJson({
+              ...row,
+              // A missing computed state must remain unknown in this read-only detail;
+              // the stored legacy state is not an alternative operational calculation.
+              if (row['estado_operativo'] == null)
+                'estados_pago_programado': null,
+            }))
+        .toList();
+  }
+
+  Future<List<PagoModel>> paymentsForContract(String id) async =>
+      (await PagosRepository(dio: dio).payments(filters: {'contrato_id': id}))
+          .where((row) => row.contratoId == id)
+          .toList();
+
+  Future<List<Map<String, dynamic>>> contractHistory(String id) async =>
+      ((await dio!.get<Map<String, dynamic>>(
+                  '/finanzas/contratos/$id/historial'))
+              .data!['data'] as List)
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
+
+  Future<List<Map<String, dynamic>>> apdModalities() async => ((await dio!
+              .get<Map<String, dynamic>>('/finanzas/contratos/modalidades-apd'))
+          .data!['data'] as List)
+      .map((e) => Map<String, dynamic>.from(e as Map))
+      .toList();
+  Future<void> saveApdModality(Map<String, Object?> payload, {int? id}) async {
+    if (id == null) {
+      await dio!
+          .post<dynamic>('/finanzas/contratos/modalidades-apd', data: payload);
+    } else {
+      await dio!.patch<dynamic>('/finanzas/contratos/modalidades-apd/$id',
+          data: payload);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> apdProviders() async => ((await dio!
+              .get<Map<String, dynamic>>('/finanzas/contratos/proveedores-apd'))
+          .data!['data'] as List)
+      .map((e) => Map<String, dynamic>.from(e as Map))
+      .toList();
+  Future<void> saveApdProvider(Map<String, Object?> payload, {int? id}) async {
+    if (id == null) {
+      await dio!
+          .post<dynamic>('/finanzas/contratos/proveedores-apd', data: payload);
+    } else {
+      await dio!.patch<dynamic>('/finanzas/contratos/proveedores-apd/$id',
+          data: payload);
+    }
   }
 
   Future<List<ContractDocument>> documents(String id) async => ((await dio!
@@ -135,6 +209,51 @@ class ContratosRepository {
             .patch<Map<String, dynamic>>('/finanzas/contratos/$id',
                 data: {'observaciones': observations}))
         .data!);
+    final index = _realContracts.indexWhere((e) => e.id == id);
+    if (index >= 0) _realContracts[index] = contract;
+    return contract;
+  }
+
+  Future<Map<String, dynamic>?> correctionOptions(String id) async {
+    if (demoMode) return null;
+    final data = (await dio!.get<Map<String, dynamic>>(
+            '/finanzas/contratos/$id/condiciones/opciones'))
+        .data;
+    return data?['valores'] is Map ? data : null;
+  }
+
+  Future<Map<String, dynamic>?> correctConditions(
+      String id, Map<String, Object?> payload) async {
+    if (demoMode) throw StateError('Corrección no disponible en demo');
+    final data = (await dio!.patch<Map<String, dynamic>>(
+            '/finanzas/contratos/$id/condiciones',
+            data: payload))
+        .data!;
+    final contract = ContratoModel.fromJson(data);
+    final index = _realContracts.indexWhere((c) => c.id == id);
+    if (index >= 0) _realContracts[index] = contract;
+    final options = data['correccion'];
+    return options is Map
+        ? Map<String, dynamic>.from(options)
+        : await correctionOptions(id);
+  }
+
+  Future<bool> stateChangeAvailable(String id) async {
+    if (demoMode) return false;
+    final response = await dio!
+        .get<Map<String, dynamic>>('/finanzas/contratos/$id/estado/opciones');
+    return response.data?['disponible'] == true;
+  }
+
+  Future<ContratoModel> changeState(
+      String id, ContractStateChange change) async {
+    if (demoMode) {
+      throw StateError('El modo demo conserva la edición de observaciones');
+    }
+    final response = await dio!.patch<Map<String, dynamic>>(
+        '/finanzas/contratos/$id/estado',
+        data: change.toJson());
+    final contract = ContratoModel.fromJson(response.data!);
     final index = _realContracts.indexWhere((e) => e.id == id);
     if (index >= 0) _realContracts[index] = contract;
     return contract;

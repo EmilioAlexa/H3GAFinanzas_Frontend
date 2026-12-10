@@ -22,7 +22,7 @@ Future<void> main() async {
     ('M40R', UserRole.administrador),
   ]) {
     testWidgets(
-        '$role creates $code without a fixed price and keeps the selected state',
+        '$role creates $code without a fixed price or a client-selected state',
         (tester) async {
       final api = _Api();
       await _mountForm(tester, api, code, role);
@@ -31,13 +31,7 @@ Future<void> main() async {
         await _select(tester, 'Asesor', 'Asesor prueba');
       }
       await _select(tester, 'Tipo de servicio', code);
-      final stateField = find.byWidgetPredicate((w) =>
-          w is DropdownButtonFormField<int> &&
-          w.decoration.labelText == 'Estado contractual');
-      final stateButton = tester.widget<DropdownButton<int>>(find.descendant(
-          of: stateField, matching: find.byType(DropdownButton<int>)));
-      expect(stateButton.items!.map((item) => item.value), [108, 109, 110]);
-      await _select(tester, 'Estado contractual', 'Activo');
+      expect(find.text('Estado contractual'), findsNothing);
       await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 15));
       final termApplies = code == 'M10' || code == 'M40';
       expect(
@@ -56,7 +50,8 @@ Future<void> main() async {
       expect(api.payload?['fecha_termino_estimada'],
           termApplies ? '2028-01-14' : null);
       expect(api.payload?['plazo_indefinido'], termApplies ? false : null);
-      expect(api.payload?['estado_contrato_id'], 108);
+      expect(api.payload!.containsKey('estado_contrato_id'), false);
+      expect(api.payload!.containsKey('folio'), false);
       expect(api.payload!.containsKey('asesor_id'), role != UserRole.asesor);
       expect(api.payload!.containsKey('fecha_fin'), false);
       expect(find.text('Destino del contrato'), findsOneWidget);
@@ -64,10 +59,145 @@ Future<void> main() async {
     }, skip: AppEnv.demoMode);
   }
 
+  for (final (before, after) in [
+    ('M40', 'APD'),
+    ('M10', 'APD'),
+    ('APD', 'M40'),
+    ('M40', 'M40R'),
+    ('M10', 'M40'),
+    ('M40', 'M10'),
+    ('M40R', 'M10'),
+    ('APD', 'M40R'),
+  ]) {
+    testWidgets(
+        '$before to $after clears incompatible unsaved conditions and submits only the selected modality',
+        (tester) async {
+      final api = _Api()..allServices = true;
+      await _mountForm(tester, api, before, UserRole.administradorFinanciero);
+      await _select(tester, 'Cliente', 'Cliente prueba');
+      await _select(tester, 'Asesor', 'Asesor prueba');
+      await _select(tester, 'Tipo de servicio', before);
+      if (['M40', 'M40R'].contains(before)) {
+        await tester.enterText(
+            _textField('Salario diario de cotización'), 'invalid');
+      }
+      if (['M10', 'M40'].contains(before)) {
+        await tester.enterText(_textField('Monto mensual'), 'invalid');
+        await _select(tester, 'Periodo contratado', '6 meses');
+      }
+      if (before == 'APD') await _select(tester, 'Tipo de venta', 'Marketing');
+      await _select(tester, 'Tipo de servicio', after);
+      final term = ['M10', 'M40'].contains(after);
+      final salary = ['M40', 'M40R'].contains(after);
+      expect(_textField('Salario diario de cotización'),
+          salary ? findsOneWidget : findsNothing);
+      expect(_textField('Monto mensual'), term ? findsOneWidget : findsNothing);
+      if (salary) {
+        expect(
+            tester
+                .widget<TextField>(_textField('Salario diario de cotización'))
+                .controller!
+                .text,
+            isEmpty);
+        await tester.enterText(
+            _textField('Salario diario de cotización'), '300.00');
+      }
+      if (term) {
+        expect(
+            tester
+                .widget<TextField>(_textField('Monto mensual'))
+                .controller!
+                .text,
+            isEmpty);
+        await tester.enterText(_textField('Monto mensual'), '1250.25');
+      }
+      await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 15));
+      final save = find.widgetWithText(FilledButton, 'Crear contrato');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      final payload = api.payload!;
+      expect(payload['cliente_id'], 'client');
+      expect(payload['asesor_id'], 'advisor');
+      expect(payload.containsKey('estado_contrato_id'), false);
+      expect(payload.containsKey('folio'), false);
+      expect(payload['salario_diario'], salary ? '300.00' : null);
+      expect(payload['monto_mensual'], term ? '1250.25' : null);
+      expect(payload['periodo_contrato'], term ? '12 meses' : null);
+      expect(payload['fecha_termino_estimada'], term ? '2028-01-14' : null);
+      expect(payload.containsKey('tipo_venta_id'), false);
+      expect(api.catalogRequests, 1);
+      expect(api.clientRequests, 1);
+      expect(find.text('Destino del contrato'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, skip: AppEnv.demoMode);
+  }
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    for (final width in [390.0, 768.0, 1366.0, 1920.0]) {
+      testWidgets(
+          'create switches all modalities at $width on $platform without overflow',
+          (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        try {
+          final api = _Api()..allServices = true;
+          await _mountForm(tester, api, 'APD', UserRole.administrador,
+              width: width);
+          for (final code in ['APD', 'M10', 'M40', 'M40R']) {
+            await _select(tester, 'Tipo de servicio', code);
+            expect(find.text('Estado contractual'), findsNothing);
+            expect(_textField('Salario diario de cotización'),
+                ['M40', 'M40R'].contains(code) ? findsOneWidget : findsNothing);
+            expect(_textField('Monto mensual'),
+                ['M10', 'M40'].contains(code) ? findsOneWidget : findsNothing);
+            await tester.ensureVisible(
+                find.widgetWithText(FilledButton, 'Crear contrato'));
+            expect(tester.takeException(), isNull);
+          }
+          expect(api.payload, isNull);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      }, skip: AppEnv.demoMode);
+    }
+  }
+
+  testWidgets(
+      'visible amounts validate while a switch removes hidden invalid fields',
+      (tester) async {
+    final api = _Api()..allServices = true;
+    await _mountForm(tester, api, 'M40', UserRole.administrador);
+    await _select(tester, 'Cliente', 'Cliente prueba');
+    await _select(tester, 'Asesor', 'Asesor prueba');
+    await _select(tester, 'Tipo de servicio', 'M40');
+    await tester.enterText(_textField('Salario diario de cotización'), '-1');
+    await tester.enterText(_textField('Monto mensual'), '12.345');
+    final save = find.widgetWithText(FilledButton, 'Crear contrato');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.payload, isNull);
+    expect(find.text('Captura un importe no negativo con hasta dos decimales.'),
+        findsNWidgets(2));
+    await _select(tester, 'Tipo de servicio', 'APD');
+    await _select(tester, 'Tipo de venta', 'Marketing');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.payload!['tipo_venta_id'], 77);
+    expect(api.payload!.containsKey('salario_diario'), false);
+    expect(api.payload!.containsKey('monto_mensual'), false);
+    expect(find.text('Destino del contrato'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: AppEnv.demoMode);
+
   testWidgets(
       'M40 recalculates minimum while retaining a valid manual extension',
       (tester) async {
-    await _mountForm(tester, _Api(), 'M40', UserRole.administrador);
+    final api = _Api();
+    await _mountForm(tester, api, 'M40', UserRole.administrador);
+    await _select(tester, 'Cliente', 'Cliente prueba');
+    await _select(tester, 'Asesor', 'Asesor prueba');
     await _select(tester, 'Tipo de servicio', 'M40');
     await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 15));
     await _pickDate(tester, 'Fecha de término estimada', DateTime(2028, 2, 15),
@@ -81,6 +211,13 @@ Future<void> main() async {
     await _pickDate(tester, 'Fecha de término estimada', DateTime(2029, 1, 30),
         minimum: DateTime(2027, 1, 20));
     expect(find.text('30/01/2029'), findsWidgets);
+    final save = find.widgetWithText(FilledButton, 'Crear contrato');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.payload!['periodo_contrato'], 'Indefinido');
+    expect(api.payload!['plazo_indefinido'], true);
+    expect(api.payload!['fecha_termino_estimada'], '2029-01-30');
     expect(tester.takeException(), isNull);
   }, skip: AppEnv.demoMode);
 
@@ -102,14 +239,13 @@ Future<void> main() async {
         (tester) async {
       await _mountForm(tester, _Api(), code, UserRole.administrador);
       await _select(tester, 'Tipo de servicio', code);
-      final period = tester.widget<TextField>(find.byWidgetPredicate((w) =>
-          w is TextField && w.decoration?.labelText == 'Periodo contratado'));
-      expect(period.controller!.text, 'No aplica');
-      final decorator = find.byWidgetPredicate((w) =>
-          w is InputDecorator &&
-          w.decoration.labelText == 'Fecha de término estimada');
-      expect(find.descendant(of: decorator, matching: find.text('No aplica')),
-          findsOneWidget);
+      expect(
+          find.byWidgetPredicate((w) =>
+              w is InputDecorator &&
+              w.decoration.labelText == 'Fecha de término estimada'),
+          findsNothing);
+      expect(find.text('Periodo contratado'), findsNothing);
+      expect(find.text('Monto mensual'), findsNothing);
       expect(find.text('Monto total pactado (MXN)'), findsNothing);
       expect(tester.takeException(), isNull);
     }, skip: AppEnv.demoMode);
@@ -143,14 +279,17 @@ Future<void> main() async {
             of: find.text('Resumen económico'),
             matching: find.byType(Container))
         .first;
-    expect(find.descendant(of: summary, matching: find.text('No registrado')),
-        findsOneWidget);
-    expect(find.descendant(of: summary, matching: find.text('No aplica')),
-        findsWidgets);
+    expect(find.descendant(of: summary, matching: find.text('Monto total pactado')), findsNothing);
+    expect(find.descendant(of: summary, matching: find.text('Monto mensual')), findsNothing);
+    expect(find.descendant(of: summary, matching: find.text('Plazo')), findsNothing);
+    expect(find.descendant(of: summary, matching: find.text('Fecha de término estimada')), findsNothing);
     expect(find.text('14/01/2028'), findsNothing);
     expect(tester.takeException(), isNull);
   }, skip: AppEnv.demoMode);
 }
+
+Finder _textField(String label) => find.byWidgetPredicate(
+    (w) => w is TextField && w.decoration?.labelText == label);
 
 Future<void> _select(WidgetTester tester, String label, String text) async {
   final finder = find.byWidgetPredicate((w) =>
@@ -181,9 +320,10 @@ Future<void> _pickDate(WidgetTester tester, String label, DateTime date,
 }
 
 Future<void> _mountForm(
-    WidgetTester tester, _Api api, String code, UserRole role) async {
+    WidgetTester tester, _Api api, String code, UserRole role,
+    {double width = 1366}) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(1366, 1200);
+  tester.view.physicalSize = Size(width, 1200);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   api.code = code;
@@ -249,7 +389,11 @@ class _Api {
         }
         handler.resolve(Response(requestOptions: request, data: {
           'servicios': [
-            {'id': 72, 'codigo_folio': code, 'nombre': code}
+            if (allServices)
+              for (final (index, name) in ['APD', 'M10', 'M40', 'M40R'].indexed)
+                {'id': 72 + index, 'codigo_folio': name, 'nombre': name}
+            else
+              {'id': 72, 'codigo_folio': code, 'nombre': code}
           ],
           'estados': [
             {'id': 106, 'nombre': 'Borrador'},
@@ -261,7 +405,9 @@ class _Api {
           'asesores': [
             {'id': 'advisor', 'nombre': 'Asesor prueba'}
           ],
-          'tipos_venta': <dynamic>[],
+          'tipos_venta': [
+            {'id': 77, 'nombre': 'Marketing'}
+          ],
           'capacidades': {'documentos': false},
         }));
       } else if (request.path == '/clientes') {
@@ -293,6 +439,7 @@ class _Api {
   String code = 'M10';
   int catalogRequests = 0;
   bool catalogError = false;
+  bool allServices = false;
   int clientRequests = 0;
   bool historical = false;
   Map<String, dynamic> _contract(Map<String, dynamic> data) => {

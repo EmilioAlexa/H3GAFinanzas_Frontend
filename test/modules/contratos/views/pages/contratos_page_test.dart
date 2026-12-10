@@ -162,12 +162,17 @@ Future<void> main() async {
             widget is DropdownButtonFormField<int> &&
             widget.decoration.labelText == 'Tipo de servicio'),
         findsOneWidget);
-    final monthlyAmount = tester.widget<TextField>(find.byWidgetPredicate(
+    final monthlyAmountField = find.byWidgetPredicate(
       (widget) =>
           widget is TextField &&
           widget.decoration?.labelText == 'Monto mensual',
-    ));
-    expect(monthlyAmount.enabled, AppEnv.demoMode);
+    );
+    if (AppEnv.demoMode) {
+      expect(
+          tester.widget<TextField>(monthlyAmountField).enabled, isNot(false));
+    } else {
+      expect(monthlyAmountField, findsNothing);
+    }
     expect(find.text('Monto total pactado (MXN)'), findsNothing);
     expect(tester.takeException(), isNull);
     tester.view.resetPhysicalSize();

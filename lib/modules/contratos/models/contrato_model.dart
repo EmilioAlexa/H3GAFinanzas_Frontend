@@ -140,7 +140,6 @@ class ContratoModel {
         'servicio_id': servicioId,
         if (!isAdvisor) 'asesor_id': asesorId,
         'fecha_contrato': _dateOnly(fechaContrato),
-        'estado_contrato_id': estadoContratoId,
         if (montoTotalPactado != null) 'monto_total_pactado': montoTotalPactado,
         if (fechaTerminoEstimada != null)
           'fecha_termino_estimada': _dateOnly(fechaTerminoEstimada!),

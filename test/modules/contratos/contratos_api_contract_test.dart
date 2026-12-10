@@ -109,7 +109,6 @@ void main() {
       'cliente_id': id,
       'servicio_id': 72,
       'fecha_contrato': '2026-11-20',
-      'estado_contrato_id': 9,
       'monto_mensual': '1500.25',
       'salario_diario': '300.00',
       'periodo_contrato': '6 meses'
@@ -142,7 +141,6 @@ void main() {
       'cliente_id': id,
       'servicio_id': 72,
       'fecha_contrato': '2026-11-20',
-      'estado_contrato_id': 9,
       'tipo_venta_id': 77
     });
     expect((requests.single.data as Map<String, dynamic>)['tipo_venta_id'], 77);

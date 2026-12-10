@@ -4,6 +4,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../../core/platform/file_platform_factory.dart';
 import '../../models/contract_document_model.dart';
 import '../../repositories/contratos_repository.dart';
+import '../presentation/contract_detail_format.dart';
 
 final contractDocumentsProvider = FutureProvider.autoDispose
     .family<List<ContractDocument>, String>(
@@ -128,7 +129,7 @@ class _State extends ConsumerState<ContractDocumentsPanel> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                    '${doc.mime} | ${(doc.size / 1024).toStringAsFixed(1)} KiB | ${doc.date.toLocal()}'),
+                                    '${doc.mime} | ${(doc.size / 1024).toStringAsFixed(1)} KiB | ${contractDate(doc.date, instant: true)}'),
                                 Wrap(children: [
                                   TextButton(
                                       onPressed: _busy
