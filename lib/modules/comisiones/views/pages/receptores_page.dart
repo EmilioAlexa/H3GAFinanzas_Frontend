@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/widgets/app_back_button.dart';
+import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_state_panel.dart';
@@ -48,6 +51,10 @@ class ReceptoresPage extends ConsumerWidget {
         return ListView(
           padding: const EdgeInsets.all(AppTheme.space6),
           children: [
+            AppBackButton(
+              label: 'Volver a Comisiones',
+              onPressed: () => context.go('/comisiones'),
+            ),
             AppPageHeader(
               title: 'Receptores de dispersión',
               description: 'Personas disponibles para recibir dispersiones.',
@@ -77,11 +84,16 @@ class ReceptoresPage extends ConsumerWidget {
                   trailing: Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Chip(
-                          label: Text(receiver.active ? 'Activo' : 'Inactivo')),
+                      AppBadge(
+                        label: receiver.active ? 'Activo' : 'Inactivo',
+                        tone: receiver.active
+                            ? AppBadgeTone.success
+                            : AppBadgeTone.neutral,
+                      ),
                       if (receiver.active)
                         IconButton(
                           tooltip: 'Desactivar ${receiver.name}',
+                          color: AppTheme.danger,
                           icon: const Icon(Icons.person_off_outlined),
                           onPressed: () => _deactivate(
                             context,
@@ -119,6 +131,7 @@ class ReceptoresPage extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
             child: const Text('Desactivar'),
           ),
         ],

@@ -4,11 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/network/finanzas_api.dart';
 import '../../../../core/responsive/responsive.dart';
 import '../../../../core/responsive/window_size_class.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_data_column.dart';
+import '../../../../core/widgets/app_filter_button.dart';
+import '../../../../core/widgets/app_filter_dropdown.dart';
 import '../../../../core/widgets/app_metric_card.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_responsive_collection.dart';
@@ -29,6 +32,25 @@ class ComisionesPage extends ConsumerStatefulWidget {
 class _ComisionesPageState extends ConsumerState<ComisionesPage> {
   final _searchController = TextEditingController();
   String _query = '';
+  String? _service;
+  String? _status;
+  bool _filtersVisible = false;
+  int _page = 1;
+  static const _pageSize = 5;
+  static const _services = ['APD', 'M10', 'M40', 'M40R'];
+
+  void _applyFilter(VoidCallback change) => setState(() {
+        change();
+        _page = 1;
+      });
+
+  String _normalize(String value) =>
+      value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  Set<String> _states(CommissionPaymentModel payment) => payment.snapshot
+      .map((line) => line.status)
+      .where((name) => name.isNotEmpty)
+      .toSet();
 
   @override
   void dispose() {
@@ -79,12 +101,27 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
     UserRole role,
   ) {
     final isAdvisor = role == UserRole.asesor;
+    final catalog = !isAdvisor &&
+            !ref.read(comisionesControllerProvider(role).notifier).demoMode
+        ? ref.watch(_commissionStatesProvider).valueOrNull ?? const <String>[]
+        : const <String>[];
+    final states = {
+      ...catalog,
+      ...payments.expand(_states),
+      if (_status != null) _status!
+    }.toList()
+      ..sort();
+    final query = _normalize(_query);
     final filtered = payments.where((payment) {
-      final query = _query.trim().toLowerCase();
-      return query.isEmpty ||
-          payment.paymentFolio.toLowerCase().contains(query) ||
-          payment.clientName.toLowerCase().contains(query) ||
-          payment.contractFolio.toLowerCase().contains(query);
+      if (_service != null && payment.serviceCode != _service) return false;
+      if (_status != null && !_states(payment).contains(_status)) return false;
+      return [
+        payment.clientName,
+        payment.contractFolio,
+        payment.paymentFolio,
+        payment.paymentReference,
+        payment.id,
+      ].any((value) => _normalize(value).contains(query));
     }).toList();
     final paidTotal = payments.fold(
         Decimal.zero, (sum, payment) => sum + payment.paymentAmount);
@@ -110,8 +147,7 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
     final pendingMine = payments.fold(Decimal.zero, (sum, payment) {
       final advisor = payment.snapshot.where((item) => item.conceptId == 1);
       return sum +
-          (advisor.isNotEmpty &&
-                  advisor.first.status == 'pendiente'
+          (advisor.isNotEmpty && advisor.first.status == 'pendiente'
               ? advisor.first.amount
               : Decimal.zero);
     });
@@ -198,104 +234,178 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
           );
         }),
         const SizedBox(height: AppTheme.space4),
-        _paymentList(context, filtered, isAdvisor),
+        _paymentList(context, filtered, states, isAdvisor),
       ]),
     );
   }
 
-  Widget _paymentList(BuildContext context,
-          List<CommissionPaymentModel> payments, bool isAdvisor) =>
-      Container(
-        padding: const EdgeInsets.all(AppTheme.space4),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          border: Border.all(color: AppTheme.line),
-          borderRadius: BorderRadius.circular(AppTheme.radius),
-          boxShadow: AppTheme.elevation,
-        ),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          LayoutBuilder(builder: (context, constraints) {
-            final compact = Responsive.of(context) == WindowSizeClass.compacto;
-            final search = AppSearchField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _query = value),
-              hintText: 'Buscar cliente, pago o contrato',
-            );
-            if (compact) return search;
-            return Align(
-              alignment: Alignment.centerLeft,
-              child: SizedBox(width: 330, child: search),
-            );
-          }),
-          const Divider(height: AppTheme.space6),
-          if (payments.isEmpty)
-            const AppStatePanel(
-              icon: Icons.search_off_outlined,
-              title: 'No hay comisiones para mostrar',
-              message: 'Ajusta la búsqueda o revisa el perfil activo.',
-            )
-          else
-            AppResponsiveCollection<CommissionPaymentModel>(
-              rows: payments,
-              columns: [
-                AppDataColumn(
-                  label: 'Cliente / pago',
-                  value: (payment) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(payment.clientName,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text(
-                          '${payment.paymentFolio} · ${payment.contractFolio}'),
-                    ],
-                  ),
+  Widget _paymentList(
+      BuildContext context,
+      List<CommissionPaymentModel> payments,
+      List<String> states,
+      bool isAdvisor) {
+    final total = payments.length;
+    final pageCount = total == 0 ? 1 : (total + _pageSize - 1) ~/ _pageSize;
+    final page = _page.clamp(1, pageCount);
+    final offset = (page - 1) * _pageSize;
+    final visible = payments.skip(offset).take(_pageSize).toList();
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.space4),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        border: Border.all(color: AppTheme.line),
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        boxShadow: AppTheme.elevation,
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _filterBar(states),
+        const Divider(height: AppTheme.space6),
+        if (payments.isEmpty)
+          const AppStatePanel(
+            icon: Icons.search_off_outlined,
+            title: 'No hay comisiones para mostrar',
+            message: 'Ajusta la búsqueda o los filtros.',
+          )
+        else
+          AppResponsiveCollection<CommissionPaymentModel>(
+            rows: visible,
+            columns: [
+              AppDataColumn(
+                label: 'Cliente / Folio',
+                value: (payment) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        payment.clientName.isEmpty
+                            ? 'Cliente no registrado'
+                            : payment.clientName,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(payment.contractFolio.isEmpty
+                        ? 'Folio no registrado'
+                        : payment.contractFolio),
+                  ],
                 ),
+              ),
+              AppDataColumn(
+                  label: 'Monto del pago',
+                  value: (payment) =>
+                      Text(MoneyFormatter.format(payment.paymentAmount))),
+              if (isAdvisor)
                 AppDataColumn(
-                    label: 'Monto del pago',
+                    label: 'Mi comisión',
                     value: (payment) =>
-                        Text(MoneyFormatter.format(payment.paymentAmount))),
-                if (isAdvisor)
-                  AppDataColumn(
-                      label: 'Mi comisión',
-                      value: (payment) =>
-                          Text(MoneyFormatter.format(_advisorAmount(payment)))),
-                if (isAdvisor)
-                  AppDataColumn(
-                      label: 'Empresa (referencial)',
-                      showOnMedium: false,
-                      value: (payment) => Text(MoneyFormatter.format(
-                          payment.paymentAmount - _advisorAmount(payment)))),
-                if (!isAdvisor)
-                  AppDataColumn(
-                      label: 'Asesor',
-                      value: (payment) => Text(MoneyFormatter.format(
-                          _amountForConcept(payment, 1)))),
-                if (!isAdvisor)
-                  AppDataColumn(
-                      label: 'IMSS',
-                      showOnMedium: false,
-                      value: (payment) => Text(payment.serviceName == 'APD'
-                          ? 'No aplica'
-                          : MoneyFormatter.format(
-                              _amountForConcept(payment, 4)))),
-                if (!isAdvisor)
-                  AppDataColumn(
-                      label: 'Empresa',
-                      showOnMedium: false,
-                      value: (payment) => Text(
-                          MoneyFormatter.format(_companyRemainder(payment)))),
+                        Text(MoneyFormatter.format(_advisorAmount(payment)))),
+              if (isAdvisor)
                 AppDataColumn(
-                    label: 'Estado', value: (payment) => _statusBadge(payment)),
+                    label: 'Empresa (referencial)',
+                    showOnMedium: false,
+                    value: (payment) => Text(MoneyFormatter.format(
+                        payment.paymentAmount - _advisorAmount(payment)))),
+              if (!isAdvisor)
                 AppDataColumn(
-                    label: '',
-                    value: (payment) => const Icon(Icons.chevron_right)),
+                    label: 'Asesor',
+                    value: (payment) => Text(
+                        MoneyFormatter.format(_amountForConcept(payment, 1)))),
+              if (!isAdvisor)
+                AppDataColumn(
+                    label: 'IMSS',
+                    showOnMedium: false,
+                    value: (payment) => Text(payment.serviceName == 'APD'
+                        ? 'No aplica'
+                        : MoneyFormatter.format(
+                            _amountForConcept(payment, 4)))),
+              if (!isAdvisor)
+                AppDataColumn(
+                    label: 'Empresa',
+                    showOnMedium: false,
+                    value: (payment) => Text(
+                        MoneyFormatter.format(_companyRemainder(payment)))),
+              AppDataColumn(
+                  label: 'Estado', value: (payment) => _statusBadge(payment)),
+              AppDataColumn(
+                  label: '',
+                  value: (payment) => const Icon(Icons.chevron_right)),
+            ],
+            compactCardBuilder: (context, payment) =>
+                _paymentCard(context, payment, isAdvisor),
+            onRowTap: (payment) => context.go('/comisiones/${payment.id}'),
+          ),
+        const Divider(height: AppTheme.space6),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+                'Mostrando ${visible.isEmpty ? 0 : offset + 1}–${offset + visible.length} de $total pagos'),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: 'Página anterior',
+                onPressed:
+                    page > 1 ? () => setState(() => _page = page - 1) : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Text('$page de $pageCount'),
+              IconButton(
+                tooltip: 'Página siguiente',
+                onPressed: page < pageCount
+                    ? () => setState(() => _page = page + 1)
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ]),
+          ],
+        ),
+      ]),
+    );
+  }
+
+  Widget _filterBar(List<String> states) =>
+      LayoutBuilder(builder: (context, constraints) {
+        final compact = constraints.maxWidth < 460;
+        final search = AppSearchField(
+          controller: _searchController,
+          onChanged: (value) => _applyFilter(() => _query = value),
+          hintText: 'Buscar cliente, pago o contrato',
+        );
+        final toggle = AppFilterButton(
+          expanded: _filtersVisible,
+          onPressed: () => setState(() => _filtersVisible = !_filtersVisible),
+        );
+        return Wrap(
+            spacing: AppTheme.space2,
+            runSpacing: AppTheme.space2,
+            children: [
+              if (compact)
+                Row(children: [
+                  Expanded(child: search),
+                  const SizedBox(width: AppTheme.space2),
+                  toggle,
+                ])
+              else ...[SizedBox(width: 330, child: search), toggle],
+              if (_filtersVisible) ...[
+                _dropdown('Todos los servicios', _service, _services,
+                    (value) => _service = value),
+                _dropdown('Todos los estados', _status, states,
+                    (value) => _status = value),
               ],
-              compactCardBuilder: (context, payment) =>
-                  _paymentCard(context, payment, isAdvisor),
-              onRowTap: (payment) => context.go('/comisiones/${payment.id}'),
-            ),
-        ]),
+            ]);
+      });
+
+  Widget _dropdown(String all, String? selected, List<String> options,
+          ValueChanged<String?> update) =>
+      SizedBox(
+        width: 210,
+        child: AppFilterDropdown<String>(
+          label: all,
+          value: selected ?? '',
+          items: [
+            DropdownMenuItem(value: '', child: Text(all)),
+            for (final value in options)
+              DropdownMenuItem(value: value, child: Text(value)),
+          ],
+          onChanged: (value) =>
+              _applyFilter(() => update(value == '' ? null : value)),
+        ),
       );
 
   Widget _paymentCard(
@@ -311,9 +421,14 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
         ),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(payment.clientName,
+          Text(
+              payment.clientName.isEmpty
+                  ? 'Cliente no registrado'
+                  : payment.clientName,
               style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text('${payment.paymentFolio} · ${payment.contractFolio}'),
+          Text(payment.contractFolio.isEmpty
+              ? 'Folio no registrado'
+              : payment.contractFolio),
           const SizedBox(height: AppTheme.space2),
           _line('Servicio', payment.serviceName),
           _line('Monto del pago', MoneyFormatter.format(payment.paymentAmount)),
@@ -339,7 +454,7 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
           Wrap(alignment: WrapAlignment.spaceBetween, children: [
             _statusBadge(payment),
             IconButton(
-              tooltip: 'Ver detalle de ${payment.paymentFolio}',
+              tooltip: 'Ver detalle de ${payment.contractFolio}',
               onPressed: () => context.go('/comisiones/${payment.id}'),
               icon: const Icon(Icons.chevron_right),
             ),
@@ -372,13 +487,34 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
           payment.snapshot.map((item) => item.amount),
         );
 
-  AppBadge _statusBadge(CommissionPaymentModel payment) {
-    final personal = payment.snapshot.where((item) => item.conceptId == 1);
-    final dispersed = personal.isNotEmpty &&
-        personal.every((item) => item.status == 'Dispersada');
-    return AppBadge(
-      label: dispersed ? 'Dispersada' : 'pendiente',
-      tone: dispersed ? AppBadgeTone.success : AppBadgeTone.warning,
+  Widget _statusBadge(CommissionPaymentModel payment) {
+    final states = _states(payment);
+    if (states.isEmpty) return const AppBadge(label: 'No registrado');
+    return Wrap(
+      spacing: AppTheme.space1,
+      runSpacing: AppTheme.space1,
+      children: [
+        for (final status in states)
+          AppBadge(
+            label: status,
+            tone: switch (status) {
+              'Dispersada' => AppBadgeTone.success,
+              'Pendiente de dispersión' || 'pendiente' => AppBadgeTone.warning,
+              _ => AppBadgeTone.neutral,
+            },
+          ),
+      ],
     );
   }
 }
+
+final _commissionStatesProvider =
+    FutureProvider.autoDispose<List<String>>((ref) async {
+  final rows = await ref
+      .watch(finanzasApiProvider)
+      .list('/finanzas/catalogos/estados-comision');
+  return rows
+      .map((row) => apiText(row['nombre']))
+      .where((name) => name.isNotEmpty)
+      .toList();
+});

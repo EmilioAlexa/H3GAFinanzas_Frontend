@@ -1,5 +1,7 @@
 import 'package:decimal/decimal.dart';
 
+import 'cut_commission_line_model.dart';
+
 class CutMovementModel {
   const CutMovementModel({
     required this.id,
@@ -11,6 +13,10 @@ class CutMovementModel {
     required this.amount,
     required this.included,
     this.exclusionReason,
+    this.serviceId,
+    this.advisorId,
+    this.advisorName,
+    this.distribution = const [],
   });
 
   final String id;
@@ -18,8 +24,12 @@ class CutMovementModel {
   final String clientName;
   final String serviceName;
   final String paymentMethod;
-  final DateTime paymentDate;
+  final DateTime? paymentDate;
   final Decimal amount;
   final bool included;
   final String? exclusionReason;
+  final int? serviceId;
+  final String? advisorId;
+  final String? advisorName;
+  final List<CutCommissionLineModel> distribution;
 }

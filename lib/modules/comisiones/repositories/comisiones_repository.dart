@@ -39,15 +39,20 @@ class ComisionesRepository {
       final contract = apiMap(payment['contratos']);
       payments.add(CommissionPaymentModel(
         id: entry.key,
-        paymentFolio: entry.key,
+        paymentFolio: apiText(payment['folio_recibo']),
+        paymentReference: apiText(payment['referencia_pago']),
+        serviceCode: apiText(apiMap(contract['servicios'])['codigo_folio']),
         contractId: apiText(contract['id']),
         contractFolio: apiText(contract['folio']),
-        clientName: '',
-        serviceName: '',
-        advisorName: '',
+        clientName: _personName(contract['clientes']),
+        serviceName: apiText(apiMap(contract['servicios'])['nombre']),
+        advisorName: _personName(contract['usuarios']),
         paymentAmount: Decimal.parse(apiText(row['monto_base'])),
-        paymentDate: DateTime.parse(apiText(row['fecha_calculo'])),
-        paymentMethod: '',
+        paymentDate: DateTime.tryParse(apiText(payment['fecha_pago'])),
+        scheduledPaymentNumber:
+            apiMap(payment['pagos_programados'])['numero_pago'] as int?,
+        validatedAt: _validatedAt(payment),
+        paymentMethod: apiText(apiMap(payment['formas_pago'])['nombre']),
         assignedToCurrentAdvisor: role == UserRole.asesor,
         configuration: const [],
         configurationHistory: const [],
@@ -65,9 +70,11 @@ class ComisionesRepository {
                   percentage: Decimal.parse(apiText(r['valor_aplicado'])),
                   amount: Decimal.parse(apiText(r['monto_comision'])),
                   status: apiText(apiMap(r['estados_comisiones'])['nombre']),
-                  history: (r['historial_estados_comisiones'] as List? ?? const <dynamic>[])
+                  history: (r['historial_estados_comisiones'] as List? ??
+                          const <dynamic>[])
                       .map(apiMap)
-                      .map((h) => '${h['fecha_cambio']} · ${h['cambiado_por']} · ${h['comentario'] ?? ''}')
+                      .map((h) =>
+                          '${h['fecha_cambio']} · ${h['cambiado_por']} · ${h['comentario'] ?? ''}')
                       .toList(),
                 ))
             .toList(),
@@ -75,7 +82,8 @@ class ComisionesRepository {
     }
     final receivers = role == UserRole.asesor
         ? <Map<String, dynamic>>[]
-        : await api!.list('/finanzas/receptores-dispersion');
+        : await api!.list('/finanzas/receptores-dispersion',
+            filters: const {'incluir_inactivos': true});
     _payments
       ..clear()
       ..addAll(payments);
@@ -307,4 +315,19 @@ class ComisionesRepository {
       throw StateError('Esta operación requiere rol administrativo.');
     }
   }
+}
+
+String _personName(Object? value) {
+  final person = apiMap(value);
+  return [
+    person['nombre'],
+    person['apellido_paterno'],
+    person['apellido_materno']
+  ].whereType<String>().where((part) => part.trim().isNotEmpty).join(' ');
+}
+
+String? _validatedAt(Map<String, dynamic> payment) {
+  final history = payment['historial_estados_pago'];
+  if (history is! List || history.isEmpty) return null;
+  return apiMap(history.first)['fecha_cambio'] as String?;
 }

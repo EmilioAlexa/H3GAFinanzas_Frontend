@@ -21,6 +21,9 @@ class CutModel {
     required this.movements,
     required this.history,
     this.advisorCount = 0,
+    this.commissionCount,
+    this.closedAt,
+    this.hasPreview = false,
   });
 
   final String id;
@@ -41,6 +44,9 @@ class CutModel {
   final List<CutMovementModel> movements;
   final List<CutHistoryModel> history;
   final int advisorCount;
+  final int? commissionCount;
+  final DateTime? closedAt;
+  final bool hasPreview;
 
   DateTime get periodEndInclusive =>
       periodEndExclusive.subtract(const Duration(days: 1));
@@ -74,5 +80,8 @@ class CutModel {
         movements: movements ?? this.movements,
         history: history ?? this.history,
         advisorCount: advisorCount,
+        commissionCount: commissionCount,
+        closedAt: closedAt,
+        hasPreview: hasPreview,
       );
 }

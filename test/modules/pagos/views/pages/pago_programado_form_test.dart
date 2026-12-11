@@ -23,6 +23,26 @@ import 'package:intl/date_symbol_data_local.dart';
 void main() {
   setUpAll(() => initializeDateFormatting('es_MX'));
 
+  for (final code in ['APD', 'M10', 'M40', 'M40R']) {
+    testWidgets(
+        'suggests an unused number while preserving partial and historical obligations for $code',
+        (tester) async {
+      final api = _Api()..registered = true;
+      await _mount(tester, api);
+      await _pick(tester, 'Contrato *', 'FOLIO-$code · Cliente de prueba');
+      final field = _field('Número de pago *');
+      expect(tester.widget<TextField>(field).controller!.text, '4');
+      await _tap(tester, find.text('Números registrados (3)'));
+      expect(find.text('N.º 1 · Cubierto'), findsOneWidget);
+      expect(find.text('N.º 2 · Pendiente'), findsOneWidget);
+      expect(find.text('N.º 3 · Cancelado'), findsOneWidget);
+      await _enter(tester, 'Número de pago *', '2');
+      expect(find.textContaining('Este número ya está registrado'),
+          findsOneWidget);
+      expect(api.posts, isEmpty);
+    }, skip: AppEnv.demoMode);
+  }
+
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
       testWidgets('Programar pago adapts to $width $platform', (tester) async {
@@ -221,6 +241,28 @@ class _Api {
             data: {'id': 'new', ...payload!}));
         return;
       }
+      if (registered && request.queryParameters.containsKey('contrato_id')) {
+        handler.resolve(Response(requestOptions: request, data: {
+          'data': [
+            for (final (index, state)
+                in ['Cubierto', 'Pendiente', 'Cancelado'].indexed)
+              {
+                'id': 'obligation-$index',
+                'contrato_id': request.queryParameters['contrato_id'],
+                'numero_pago': index + 1,
+                'estado_operativo': {'nombre': state},
+                'saldo_pendiente_confirmado': index == 1 ? '500' : null,
+                'pagos': index == 1
+                    ? <Object>[
+                        {'id': 'abono'}
+                      ]
+                    : <Object>[],
+              }
+          ],
+          'pagination': {'totalPages': 1},
+        }));
+        return;
+      }
       handler.resolve(Response(requestOptions: request, data: {
         'data': <Object>[],
         'pagination': {'page': 1, 'total': 0, 'totalPages': 0},
@@ -229,6 +271,7 @@ class _Api {
   }
   final dio = Dio();
   final posts = <String>[];
+  bool registered = false;
   Completer<void>? release;
   Map<String, dynamic>? payload;
 }
@@ -254,7 +297,7 @@ Future<void> _mount(WidgetTester tester, _Api api,
     pagosRepositoryProvider.overrideWithValue(PagosRepository(dio: api.dio)),
     pagoOptionsProvider.overrideWith((ref, role) async => (
           contracts: [
-            for (final code in ['APD', 'M10'])
+            for (final code in ['APD', 'M10', 'M40', 'M40R'])
               ContratoModel.fromJson({
                 'id': code,
                 'cliente_id': 'c',

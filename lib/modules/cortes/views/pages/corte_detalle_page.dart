@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/utils/dialog_lifecycle.dart';
+import '../../../../core/utils/financial_date_format.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_badge.dart';
@@ -16,7 +17,9 @@ import '../../../auth/auth.dart';
 import '../../controllers/cortes_controller.dart';
 import '../../fixtures/cortes_demo_fixtures.dart';
 import '../../models/cut_distribution_model.dart';
+import '../../models/cut_history_model.dart';
 import '../../models/cut_model.dart';
+import '../../models/cut_movement_model.dart';
 import '../../utils/cut_period_formatter.dart';
 
 class CorteDetallePage extends ConsumerWidget {
@@ -56,9 +59,8 @@ class CorteDetallePage extends ConsumerWidget {
     AuthSessionModel session,
     CutModel cut,
   ) {
-    final samples = AppEnv.demoMode
-        ? CortesDemoFixtures.distributions
-        : <CutDistributionModel>[];
+    final included =
+        cut.movements.where((movement) => movement.included).toList();
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppTheme.space6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -68,10 +70,11 @@ class CorteDetallePage extends ConsumerWidget {
         ),
         AppPageHeader(
           eyebrow: 'Corte ${cut.folio}',
-          title: CutPeriodFormatter.label(
-            cut.periodStart,
-            cut.periodEndExclusive,
-          ),
+          title: AppEnv.demoMode
+              ? CutPeriodFormatter.label(
+                  cut.periodStart, cut.periodEndExclusive)
+              : FinancialDateFormat.cutPeriod(
+                  cut.periodStart, cut.periodEndExclusive),
           description: 'Periodo viernes a jueves · ${_statusDescription(cut)}',
           actions: [
             _statusBadge(cut.status),
@@ -129,7 +132,13 @@ class CorteDetallePage extends ConsumerWidget {
               child: AppMetricCard(
                 label: 'Comisiones relacionadas',
                 value: MoneyFormatter.format(cut.commissionAmount),
-                detail: '${cut.advisorCount} asesores',
+                detail: AppEnv.demoMode
+                    ? '${cut.advisorCount} asesores'
+                    : switch (cut.commissionCount) {
+                        0 => 'Sin comisiones asociadas',
+                        final count? => '$count comisiones asociadas',
+                        null => 'Comisiones de los pagos incluidos',
+                      },
                 icon: Icons.business_center_outlined,
                 tone: AppMetricTone.accent,
               ),
@@ -139,7 +148,9 @@ class CorteDetallePage extends ConsumerWidget {
               child: AppMetricCard(
                 label: 'Movimientos del periodo',
                 value: '${cut.includedCount + cut.excludedCount}',
-                detail: '${cut.excludedCount} excluidos en la vista previa',
+                detail: AppEnv.demoMode || cut.hasPreview
+                    ? '${cut.excludedCount} excluidos en la vista previa'
+                    : 'Pagos incluidos en el corte',
                 icon: Icons.receipt_long_outlined,
                 tone: AppMetricTone.info,
               ),
@@ -147,11 +158,15 @@ class CorteDetallePage extends ConsumerWidget {
           ]);
         }),
         const SizedBox(height: AppTheme.space4),
-        _distributionPanel(context, samples),
+        _distributionPanel(context, included),
         const SizedBox(height: AppTheme.space4),
         LayoutBuilder(builder: (context, constraints) {
-          final services = _serviceSummary(context);
-          final advisors = _advisorSummary(context);
+          final services = AppEnv.demoMode
+              ? _serviceSummary(context)
+              : _realSummary(context, cut, included, byAdvisor: false);
+          final advisors = AppEnv.demoMode
+              ? _advisorSummary(context)
+              : _realSummary(context, cut, included, byAdvisor: true);
           if (constraints.maxWidth > 900) {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -176,7 +191,7 @@ class CorteDetallePage extends ConsumerWidget {
 
   Widget _distributionPanel(
     BuildContext context,
-    List<CutDistributionModel> distributions,
+    List<CutMovementModel> included,
   ) =>
       Container(
         clipBehavior: Clip.antiAlias,
@@ -197,7 +212,9 @@ class CorteDetallePage extends ConsumerWidget {
                                   )),
                       const SizedBox(height: AppTheme.space1),
                       const Text(
-                        'Ejemplos de snapshots de comisión; Empresa se muestra como remanente.',
+                        AppEnv.demoMode
+                            ? 'Ejemplos de snapshots de comisión; Empresa se muestra como remanente.'
+                            : 'Comisiones guardadas de los pagos incluidos y sus confirmaciones de transferencia.',
                         style: TextStyle(color: AppTheme.muted),
                       ),
                     ]),
@@ -211,8 +228,22 @@ class CorteDetallePage extends ConsumerWidget {
               final columns = constraints.maxWidth >= 900 ? 2 : 1;
               final cardWidth =
                   (constraints.maxWidth - (columns - 1) * 12) / columns;
+              if (!AppEnv.demoMode) {
+                final withDistribution =
+                    included.where((item) => item.distribution.isNotEmpty);
+                if (withDistribution.isEmpty) {
+                  return const Text(
+                      'Sin comisiones asociadas a los movimientos incluidos.');
+                }
+                return Wrap(spacing: 12, runSpacing: 12, children: [
+                  for (final payment in withDistribution)
+                    SizedBox(
+                        width: cardWidth,
+                        child: _savedDistribution(context, payment)),
+                ]);
+              }
               return Wrap(spacing: 12, runSpacing: 12, children: [
-                for (final distribution in distributions)
+                for (final distribution in CortesDemoFixtures.distributions)
                   SizedBox(
                     width: cardWidth,
                     child: _distributionCard(context, distribution),
@@ -222,6 +253,51 @@ class CorteDetallePage extends ConsumerWidget {
           ),
         ]),
       );
+
+  Widget _savedDistribution(BuildContext context, CutMovementModel payment) {
+    final caption = [
+      payment.clientName,
+      payment.serviceName,
+      payment.paymentMethod
+    ].where((value) => value.isNotEmpty).join(' · ');
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.space4),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppTheme.line),
+        borderRadius: BorderRadius.circular(AppTheme.radiusField),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(
+            payment.paymentFolio == payment.id
+                ? 'Pago incluido'
+                : payment.paymentFolio,
+            style: Theme.of(context).textTheme.titleMedium),
+        if (caption.isNotEmpty) Text(caption),
+        Text('Importe incluido ${MoneyFormatter.format(payment.amount)}'),
+        const Divider(height: AppTheme.space5),
+        for (final line in payment.distribution) ...[
+          _distributionLine(
+            line.destination.isEmpty
+                ? 'Destino sin registrar'
+                : line.destination,
+            line.showsPercentage ? '${line.percentage}%' : '—',
+            MoneyFormatter.format(line.amount),
+          ),
+          Text(
+              [
+                if (line.recipient?.isNotEmpty == true) line.recipient!,
+                if (line.status?.isNotEmpty == true) line.status!,
+                if (line.confirmedAt != null)
+                  'Transferencia registrada ${FinancialDateFormat.instant(line.confirmedAt)}'
+                else
+                  'Sin registro de transferencia',
+              ].join(' · '),
+              style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: AppTheme.space2),
+        ],
+      ]),
+    );
+  }
 
   Widget _distributionCard(
     BuildContext context,
@@ -395,6 +471,76 @@ class CorteDetallePage extends ConsumerWidget {
         ]),
       );
 
+  Widget _realSummary(
+      BuildContext context, CutModel cut, List<CutMovementModel> included,
+      {required bool byAdvisor}) {
+    final groups = <Object, ({String name, int count, Decimal amount})>{};
+    for (final payment in included) {
+      final advisor = payment.advisorName;
+      final label = byAdvisor
+          ? (advisor == null || advisor.isEmpty
+              ? 'Sin asesor registrado'
+              : advisor)
+          : (payment.serviceName.isEmpty
+              ? 'Sin servicio registrado'
+              : payment.serviceName);
+      final key =
+          byAdvisor ? payment.advisorId ?? label : payment.serviceId ?? label;
+      final prior = groups[key];
+      groups[key] = (
+        name: label,
+        count: (prior?.count ?? 0) + 1,
+        amount: (prior?.amount ?? Decimal.zero) + payment.amount
+      );
+    }
+    final amounts = groups.values.toList()
+      ..sort((a, b) => b.amount.compareTo(a.amount));
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.space4),
+      decoration: _panelDecoration(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(byAdvisor ? 'Resumen por asesor' : 'Resumen por servicio',
+            style: Theme.of(context)
+                .textTheme
+                .titleLarge
+                ?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: AppTheme.space1),
+        Text(
+            byAdvisor
+                ? 'Pagos incluidos por asesor contractual'
+                : 'Pagos incluidos por servicio contractual',
+            style: const TextStyle(color: AppTheme.muted)),
+        const SizedBox(height: AppTheme.space4),
+        if (amounts.isEmpty) const Text('Sin pagos incluidos en este corte.'),
+        for (final item in amounts) ...[
+          Row(children: [
+            Expanded(child: Text(item.name)),
+            Text(MoneyFormatter.format(item.amount),
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: AppTheme.space2),
+          if (!byAdvisor && cut.includedAmount > Decimal.zero)
+            LinearProgressIndicator(
+              value:
+                  (item.amount / cut.includedAmount).toDouble().clamp(0.0, 1.0),
+              borderRadius: BorderRadius.circular(AppTheme.radiusPill),
+              minHeight: 7,
+              backgroundColor: AppTheme.surfaceSecondary,
+              color: AppTheme.secondaryDark,
+            ),
+          Text(
+              [
+                '${item.count} ${item.count == 1 ? 'pago' : 'pagos'}',
+                if (cut.includedAmount > Decimal.zero)
+                  '${(item.amount * Decimal.fromInt(100) / cut.includedAmount).toDecimal(scaleOnInfinitePrecision: 4).toStringAsFixed(2)}%',
+              ].join(' · '),
+              style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: AppTheme.space3),
+        ],
+      ]),
+    );
+  }
+
   Widget _historyPanel(BuildContext context, CutModel cut) => Container(
         padding: const EdgeInsets.all(AppTheme.space4),
         decoration: _panelDecoration(),
@@ -404,17 +550,42 @@ class CorteDetallePage extends ConsumerWidget {
                     fontWeight: FontWeight.w700,
                   )),
           const SizedBox(height: AppTheme.space2),
+          if (!AppEnv.demoMode && cut.history.isEmpty)
+            const Text('Sin eventos registrados para este corte.'),
           for (final event in cut.history)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.history, color: AppTheme.secondaryDark),
-              title: Text(event.status),
+              title:
+                  Text(AppEnv.demoMode ? event.status : _historyAction(event)),
               subtitle: Text(
-                '${event.actor} · ${MoneyFormatter.formatDate(event.at)}${event.comment == null ? '' : ' · ${event.comment}'}',
+                AppEnv.demoMode
+                    ? '${event.actor} · ${MoneyFormatter.formatDate(event.at)}${event.comment == null ? '' : ' · ${event.comment}'}'
+                    : [
+                        if (event.previousStatus case final previous?)
+                          '$previous → ${event.status}'
+                        else
+                          event.status,
+                        if (event.actor.isNotEmpty)
+                          event.actor
+                        else
+                          'Responsable no registrado',
+                        FinancialDateFormat.instant(event.at),
+                        if (event.comment?.isNotEmpty == true) event.comment!,
+                      ].join(' · '),
               ),
             ),
         ]),
       );
+
+  String _historyAction(CutHistoryModel event) =>
+      switch ((event.previousStatus, event.status)) {
+        (null, 'En preparación') => 'Corte creado',
+        ('En preparación', 'Abierto') => 'Movimientos generados',
+        ('Abierto', 'Cerrado') => 'Cierre del corte',
+        ('En preparación' || 'Abierto', 'Cancelado') => 'Cancelación del corte',
+        _ => 'Estado registrado',
+      };
 
   BoxDecoration _panelDecoration() => BoxDecoration(
         color: AppTheme.surface,
@@ -424,8 +595,11 @@ class CorteDetallePage extends ConsumerWidget {
       );
 
   String _statusDescription(CutModel cut) => switch (cut.status) {
-        'Cerrado' =>
+        'Cerrado' when AppEnv.demoMode && cut.history.isNotEmpty =>
           'Cerrado el ${CutPeriodFormatter.short(cut.history.last.at)}',
+        'Cerrado' when cut.closedAt != null =>
+          'Cerrado el ${FinancialDateFormat.instant(cut.closedAt)}',
+        'Cerrado' => 'Corte cerrado',
         'Abierto' => 'Corte abierto para revisión',
         'Cancelado' => 'Corte cancelado',
         _ => 'En preparación',

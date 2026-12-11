@@ -1,6 +1,9 @@
 import '../../auth/models/user_role_model.dart';
 import 'pago_model.dart';
 
+bool awaitsPaymentAuthorization(String status) =>
+    status == 'Pendiente de autorización' || status == 'por autorizar';
+
 List<String> paymentReviewActions(PagoModel payment, UserRole role) {
   final initial = payment.estado == 'Pendiente de revisión financiera' ||
       payment.estado == 'Por revisar';
@@ -11,7 +14,7 @@ List<String> paymentReviewActions(PagoModel payment, UserRole role) {
     ];
   }
   if (role == UserRole.administrador &&
-      (initial || payment.estado == 'por autorizar')) {
+      (initial || awaitsPaymentAuthorization(payment.estado))) {
     return ['rechazar', if (payment.hasEvidenceForApproval) 'validar'];
   }
   return [];

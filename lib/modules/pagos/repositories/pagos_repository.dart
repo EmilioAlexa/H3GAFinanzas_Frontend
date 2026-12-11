@@ -4,6 +4,7 @@ import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/platform/selected_file.dart';
+import '../../../core/utils/financial_date_format.dart';
 import '../../auth/models/user_role_model.dart';
 import '../../contratos/contratos.dart';
 import '../fixtures/pagos_demo_fixtures.dart';
@@ -98,7 +99,7 @@ class PagosRepository {
       final state = pagoPersonName(e[
           'estados_pago_historial_estados_pago_estado_nuevo_idToestados_pago']);
       return [
-        e['fecha_cambio'],
+        FinancialDateFormat.instant(e['fecha_cambio']),
         state,
         pagoPersonName(e['usuarios']),
         e['comentario']

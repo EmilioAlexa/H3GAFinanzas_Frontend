@@ -1,6 +1,7 @@
 import 'package:decimal/decimal.dart';
 
 import '../../../core/network/finanzas_api.dart';
+import '../../../core/utils/financial_date_format.dart';
 import '../fixtures/prenomina_demo_fixtures.dart';
 import '../models/prenomina_model.dart';
 import '../models/prenomina_movement_model.dart';
@@ -27,7 +28,9 @@ class PrenominaRepository {
                 apiText(detail['monto_referencial'] ?? detail['monto_total'])),
             cutId: apiText(row['corte_id']),
             cutName: apiText(cut['numero_corte']),
-            period: '${cut['fecha_inicio']} / ${cut['fecha_fin']}',
+            period: FinancialDateFormat.cutPeriod(
+                cut['fecha_inicio'], cut['fecha_fin']),
+            createdAt: row['creado_en'] as String?,
             recipientId: apiText(
                 detail['receptor_dispersion_id'] ?? detail['beneficiario_id']),
             recipient: concept == 'Referidor'
@@ -41,6 +44,10 @@ class PrenominaRepository {
               return PrenominaMovementModel(
                   id: apiText(c['id']),
                   payment: apiText(c['pago_id']),
+                  receipt: payment['folio_recibo'] as String?,
+                  paidAt: payment['fecha_pago'] as String?,
+                  commissionStatus:
+                      apiMap(c['estados_comisiones'])['nombre'] as String?,
                   contract: apiText(apiMap(payment['contratos'])['folio']),
                   saleType: concept,
                   percentage: Decimal.parse(apiText(c['valor_aplicado'])),

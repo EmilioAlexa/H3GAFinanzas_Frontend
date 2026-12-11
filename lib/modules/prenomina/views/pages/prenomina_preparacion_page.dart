@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/network/finanzas_api.dart';
+import '../../../../core/utils/financial_date_format.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_badge.dart';
@@ -17,6 +18,7 @@ import '../../fixtures/prenomina_demo_fixtures.dart';
 import '../../models/prenomina_cut_model.dart';
 import '../../models/prenomina_model.dart';
 import '../../models/prenomina_movement_model.dart';
+import '../prenomina_status.dart';
 
 class PrenominaPreparacionPage extends ConsumerStatefulWidget {
   const PrenominaPreparacionPage({required this.cutId, super.key});
@@ -85,7 +87,8 @@ class _PrenominaPreparacionPageState
             PrenominaCutModel(
                 id: widget.cutId,
                 name: apiText(rawCut['numero_corte']),
-                period: '${rawCut['fecha_inicio']} / ${rawCut['fecha_fin']}',
+                period: FinancialDateFormat.cutPeriod(
+                    rawCut['fecha_inicio'], rawCut['fecha_fin']),
                 status: apiText(rawCut['estado']),
                 people: (_preview!['por_receptor'] as List).length,
                 operations: _preview!['comisiones_elegibles'] as int,
@@ -250,9 +253,7 @@ class _PrenominaPreparacionPageState
                   '${recipient.position} · ${recipient.movements.length} movimientos · ${MoneyFormatter.format(recipient.total)}'),
               trailing: AppBadge(
                 label: recipient.status,
-                tone: recipient.status == 'Preparada'
-                    ? AppBadgeTone.success
-                    : AppBadgeTone.warning,
+                tone: prenominaTone(recipient.status),
               ),
               children: [
                 for (final movement in recipient.movements)

@@ -132,123 +132,140 @@ class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
                   'Programar un pago representa un cobro esperado; no registra un pago recibido.'),
           const SizedBox(height: AppTheme.space4),
         ],
-        Wrap(spacing: AppTheme.space2, runSpacing: AppTheme.space2, children: [
-          SizedBox(
-              width: 330,
-              child: TextField(
-                  onChanged: (value) => _filter(() => _query = value),
-                  decoration: const InputDecoration(
-                      hintText: 'Buscar por cliente o folio…',
-                      prefixIcon: Icon(Icons.search),
-                      isDense: true,
-                      contentPadding:
-                          EdgeInsets.symmetric(horizontal: 16, vertical: 14)))),
-          AppFilterButton(
-              expanded: _expanded,
-              onPressed: () => setState(() => _expanded = !_expanded)),
-          if (_expanded) ...[
-            _selector(
-                'Todos los servicios',
-                _service,
-                {...names, if (_service != null) _service!},
-                (s) => _filter(() => _service = s)),
-            _selector(
-                'Todos los estados',
-                _status,
-                const ['Pendiente', 'Cubierto', 'Vencido', 'Cancelado'],
-                (s) => _filter(() => _status = s)),
-            SizedBox(
-                width: 258,
-                child: AppFilterDropdown<bool>(
-                    label: 'Vencimiento',
-                    value: _upcoming,
-                    items: const [
-                      DropdownMenuItem(
-                          value: false, child: Text('Todos los vencimientos')),
-                      DropdownMenuItem(
-                          value: true,
-                          child: Text('Próximos a vencer (30 días)'))
-                    ],
-                    onChanged: (v) => _filter(() => _upcoming = v ?? false))),
-          ],
-        ]),
-        const SizedBox(height: AppTheme.space3),
-        if (rows.isEmpty)
-          AppStatePanel(
-              icon: Icons.event_busy,
-              title: _upcoming
-                  ? 'Sin próximos vencimientos'
-                  : 'Sin pagos programados',
-              message: _upcoming
-                  ? 'No hay obligaciones pendientes con vencimiento dentro de los próximos 30 días.'
-                  : 'No hay obligaciones que coincidan con la búsqueda y los filtros.')
-        else
-          AppResponsiveCollection<PagoProgramadoModel>(
-            rows: rows,
-            onRowTap: (p) => showScheduledPayment(context, ref, p, role),
-            columns: [
-              AppDataColumn(
-                  label: 'Cliente / Contrato',
-                  value: (p) => Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(p.clienteNombre,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700)),
-                            Text(p.contratoFolio)
-                          ])),
-              AppDataColumn(
-                  label: 'Servicio',
-                  showOnMedium: false,
-                  value: (p) => Text(p.servicioNombre)),
-              AppDataColumn(
-                  label: 'Pago', value: (p) => Text('N.º ${p.numeroPago}')),
-              AppDataColumn(
-                  label: 'Fecha esperada',
-                  showOnMedium: false,
-                  value: (p) => Text(p.fechaEsperada == null
-                      ? '—'
-                      : MoneyFormatter.formatDate(p.fechaEsperada!))),
-              AppDataColumn(
-                  label: 'Vencimiento',
-                  value: (p) => Text(p.fechaVencimiento == null
-                      ? '—'
-                      : MoneyFormatter.formatDate(p.fechaVencimiento!))),
-              AppDataColumn(
-                  label: 'Monto esperado',
-                  numeric: true,
-                  value: (p) => Text(p.montoEsperado == null
-                      ? 'Sin monto'
-                      : MoneyFormatter.format(p.montoEsperado!))),
-              AppDataColumn(label: 'Estado', value: (p) => _badge(p)),
-            ],
-            compactCardBuilder: (context, p) => InkWell(
-                onTap: () => showScheduledPayment(context, ref, p, role),
-                child: _card(context, p)),
+        Container(
+          padding: const EdgeInsets.all(AppTheme.space4),
+          decoration: BoxDecoration(
+            color: AppTheme.surface,
+            border: Border.all(color: AppTheme.line),
+            borderRadius: BorderRadius.circular(AppTheme.radius),
+            boxShadow: AppTheme.elevation,
           ),
-        const Divider(height: AppTheme.space6),
-        Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                  'Mostrando ${rows.isEmpty ? 0 : start + 1}–${start + rows.length} de ${filtered.length} obligaciones'),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(
-                    tooltip: 'Página anterior',
-                    onPressed: page > 1
-                        ? () => setState(() => _page = page - 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_left)),
-                Text('$page de $pages'),
-                IconButton(
-                    tooltip: 'Página siguiente',
-                    onPressed: page < pages
-                        ? () => setState(() => _page = page + 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right)),
-              ])
-            ]),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(
+                spacing: AppTheme.space2,
+                runSpacing: AppTheme.space2,
+                children: [
+                  SizedBox(
+                      width: 330,
+                      child: TextField(
+                          onChanged: (value) => _filter(() => _query = value),
+                          decoration: const InputDecoration(
+                              hintText: 'Buscar por cliente o folio…',
+                              prefixIcon: Icon(Icons.search),
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 14)))),
+                  AppFilterButton(
+                      expanded: _expanded,
+                      onPressed: () => setState(() => _expanded = !_expanded)),
+                  if (_expanded) ...[
+                    _selector(
+                        'Todos los servicios',
+                        _service,
+                        {...names, if (_service != null) _service!},
+                        (s) => _filter(() => _service = s)),
+                    _selector(
+                        'Todos los estados',
+                        _status,
+                        const ['Pendiente', 'Cubierto', 'Vencido', 'Cancelado'],
+                        (s) => _filter(() => _status = s)),
+                    SizedBox(
+                        width: 258,
+                        child: AppFilterDropdown<bool>(
+                            label: 'Vencimiento',
+                            value: _upcoming,
+                            items: const [
+                              DropdownMenuItem(
+                                  value: false,
+                                  child: Text('Todos los vencimientos')),
+                              DropdownMenuItem(
+                                  value: true,
+                                  child: Text('Próximos a vencer (30 días)'))
+                            ],
+                            onChanged: (v) =>
+                                _filter(() => _upcoming = v ?? false))),
+                  ],
+                ]),
+            const Divider(height: AppTheme.space6),
+            if (rows.isEmpty)
+              AppStatePanel(
+                  icon: Icons.event_busy,
+                  title: _upcoming
+                      ? 'Sin próximos vencimientos'
+                      : 'Sin pagos programados',
+                  message: _upcoming
+                      ? 'No hay obligaciones pendientes con vencimiento dentro de los próximos 30 días.'
+                      : 'No hay obligaciones que coincidan con la búsqueda y los filtros.')
+            else
+              AppResponsiveCollection<PagoProgramadoModel>(
+                rows: rows,
+                onRowTap: (p) => showScheduledPayment(context, ref, p, role),
+                columns: [
+                  AppDataColumn(
+                      label: 'Cliente / Contrato',
+                      value: (p) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(p.clienteNombre,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700)),
+                                Text(p.contratoFolio)
+                              ])),
+                  AppDataColumn(
+                      label: 'Servicio',
+                      showOnMedium: false,
+                      value: (p) => Text(p.servicioNombre)),
+                  AppDataColumn(
+                      label: 'Pago', value: (p) => Text('N.º ${p.numeroPago}')),
+                  AppDataColumn(
+                      label: 'Fecha esperada',
+                      showOnMedium: false,
+                      value: (p) => Text(p.fechaEsperada == null
+                          ? '—'
+                          : MoneyFormatter.formatDate(p.fechaEsperada!))),
+                  AppDataColumn(
+                      label: 'Vencimiento',
+                      value: (p) => Text(p.fechaVencimiento == null
+                          ? '—'
+                          : MoneyFormatter.formatDate(p.fechaVencimiento!))),
+                  AppDataColumn(
+                      label: 'Monto esperado',
+                      numeric: true,
+                      value: (p) => Text(p.montoEsperado == null
+                          ? 'Sin monto'
+                          : MoneyFormatter.format(p.montoEsperado!))),
+                  AppDataColumn(label: 'Estado', value: (p) => _badge(p)),
+                ],
+                compactCardBuilder: (context, p) => InkWell(
+                    onTap: () => showScheduledPayment(context, ref, p, role),
+                    child: _card(context, p)),
+              ),
+            const Divider(height: AppTheme.space6),
+            Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                      'Mostrando ${rows.isEmpty ? 0 : start + 1}–${start + rows.length} de ${filtered.length} obligaciones'),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                        tooltip: 'Página anterior',
+                        onPressed: page > 1
+                            ? () => setState(() => _page = page - 1)
+                            : null,
+                        icon: const Icon(Icons.chevron_left)),
+                    Text('$page de $pages'),
+                    IconButton(
+                        tooltip: 'Página siguiente',
+                        onPressed: page < pages
+                            ? () => setState(() => _page = page + 1)
+                            : null,
+                        icon: const Icon(Icons.chevron_right)),
+                  ])
+                ]),
+          ]),
+        ),
       ]),
     );
   }

@@ -144,6 +144,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/comisiones/contratos/:id/configuracion',
             builder: (context, state) => comisiones.ComisionConfiguracionPage(
               contractId: state.pathParameters['id']!,
+              paymentId: state.uri.queryParameters['pago'],
             ),
           ),
           GoRoute(

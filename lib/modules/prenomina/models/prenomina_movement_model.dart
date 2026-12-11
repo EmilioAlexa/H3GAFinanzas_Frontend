@@ -10,6 +10,9 @@ class PrenominaMovementModel {
     required this.baseAmount,
     required this.commissionAmount,
     required this.status,
+    this.receipt,
+    this.paidAt,
+    this.commissionStatus,
   });
 
   final String id;
@@ -20,6 +23,9 @@ class PrenominaMovementModel {
   final Decimal baseAmount;
   final Decimal commissionAmount;
   final String status;
+  final String? receipt;
+  final String? paidAt;
+  final String? commissionStatus;
 
   PrenominaMovementModel copyWithStatus(String value) => PrenominaMovementModel(
         id: id,
@@ -30,5 +36,8 @@ class PrenominaMovementModel {
         baseAmount: baseAmount,
         commissionAmount: commissionAmount,
         status: value,
+        receipt: receipt,
+        paidAt: paidAt,
+        commissionStatus: commissionStatus,
       );
 }

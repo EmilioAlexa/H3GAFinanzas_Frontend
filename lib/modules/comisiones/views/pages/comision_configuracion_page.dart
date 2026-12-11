@@ -19,9 +19,11 @@ import '../../models/dispersion_receiver_model.dart';
 import '../../utils/commission_math.dart';
 
 class ComisionConfiguracionPage extends ConsumerStatefulWidget {
-  const ComisionConfiguracionPage({required this.contractId, super.key});
+  const ComisionConfiguracionPage(
+      {required this.contractId, this.paymentId, super.key});
 
   final String contractId;
+  final String? paymentId;
 
   @override
   ConsumerState<ComisionConfiguracionPage> createState() =>
@@ -130,8 +132,14 @@ class _ComisionConfiguracionPageState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AppBackButton(
-            label: 'Detalle de comisiones',
-            onPressed: () => context.go('/contratos/${payment.contractId}'),
+            label: _origin(session.role) == null
+                ? 'Comisiones'
+                : 'Detalle de comisión',
+            onPressed: () {
+              final origin = _origin(session.role);
+              context.go(
+                  origin == null ? '/comisiones' : '/comisiones/${origin.id}');
+            },
           ),
           AppPageHeader(
             eyebrow: 'Configuración del contrato',
@@ -253,29 +261,35 @@ class _ComisionConfiguracionPageState
             const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.all(AppTheme.space5),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Total distribuido ${_money(payment.paymentAmount)}',
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  FilledButton(
-                    onPressed: _saving || !_canSave(payment)
-                        ? null
-                        : () => _save(session, payment),
-                    child: _saving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Guardar configuración del contrato'),
-                  ),
-                ],
-              ),
+              child: LayoutBuilder(builder: (context, constraints) {
+                final total = Text(
+                  'Total distribuido ${_money(payment.paymentAmount)}',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w700),
+                );
+                final save = FilledButton(
+                  onPressed: _saving || !_canSave(payment)
+                      ? null
+                      : () => _save(session, payment),
+                  child: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Guardar configuración del contrato'),
+                );
+                if (constraints.maxWidth < 570) {
+                  return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        total,
+                        const SizedBox(height: AppTheme.space3),
+                        save,
+                      ]);
+                }
+                return Row(children: [Expanded(child: total), save]);
+              }),
             ),
           ],
         ),
@@ -419,6 +433,14 @@ class _ComisionConfiguracionPageState
     );
   }
 
+  CommissionPaymentModel? _origin(UserRole role) {
+    final id = widget.paymentId;
+    if (id == null) return null;
+    final payment =
+        ref.read(comisionesControllerProvider(role).notifier).findPayment(id);
+    return payment?.contractId == widget.contractId ? payment : null;
+  }
+
   Widget _historyCard(BuildContext context, CommissionPaymentModel payment) =>
       Container(
         padding: const EdgeInsets.all(AppTheme.space5),
@@ -431,15 +453,16 @@ class _ComisionConfiguracionPageState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Historial del contrato',
+            Text('Historial de configuración',
                 style: Theme.of(context).textTheme.titleLarge),
             const Divider(height: AppTheme.space6),
+            if (payment.configurationHistory.isEmpty)
+              const Text('Aún no se registran cambios de configuración.'),
             for (final entry in payment.configurationHistory)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.history),
                 title: Text(entry),
-                subtitle: const Text('Evento de configuración'),
               ),
           ],
         ),

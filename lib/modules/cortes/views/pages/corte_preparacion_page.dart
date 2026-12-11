@@ -248,7 +248,11 @@ class CortePreparacionPage extends ConsumerWidget {
               color: AppTheme.surfaceSecondary,
               borderRadius: BorderRadius.circular(AppTheme.radiusField),
             ),
-            child: Text(CutPeriodFormatter.dateChip(movement.paymentDate),
+            child: Text(
+                switch (movement.paymentDate) {
+                  final date? => CutPeriodFormatter.dateChip(date),
+                  null => 'Sin fecha',
+                },
                 style: const TextStyle(
                   color: AppTheme.muted,
                   fontSize: 11,

@@ -1,9 +1,99 @@
 import 'package:decimal/decimal.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:h3ga_finanzas/core/network/finanzas_api.dart';
 import 'package:h3ga_finanzas/modules/auth/models/user_role_model.dart';
 import 'package:h3ga_finanzas/modules/comisiones/repositories/comisiones_repository.dart';
+import 'package:h3ga_finanzas/modules/comisiones/utils/configuration_history.dart';
 
 void main() {
+  test('maps payment source relations and leaves absent values absent',
+      () async {
+    final requests = <String>[];
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+        requests.add(request.path);
+        handler.resolve(Response(requestOptions: request, data: {
+          'data': [
+            for (final scheduled in [true, false])
+              {
+                'id': 'commission-$scheduled',
+                'pago_id': 'payment-$scheduled',
+                'concepto_id': 1,
+                'monto_base': '100.00',
+                'monto_comision': '25.00',
+                'valor_aplicado': '25',
+                'conceptos_dispersion': {'nombre': 'Asesor'},
+                'pagos': {
+                  if (scheduled) ...{
+                    'pagos_programados': {'numero_pago': 2},
+                    'historial_estados_pago': [
+                      {'fecha_cambio': '2026-12-10T19:56:45Z'}
+                    ],
+                    'formas_pago': {'nombre': 'Transferencia bancaria'},
+                  },
+                  'contratos': {
+                    'id': 'contract',
+                    'folio': 'FOLIO-TEST',
+                    'clientes': {
+                      'nombre': 'Cliente',
+                      'apellido_paterno': 'Ejemplo'
+                    },
+                    'usuarios': {
+                      'nombre': 'Asesor',
+                      'apellido_paterno': 'Ejemplo'
+                    },
+                    'servicios': {'nombre': 'Modalidad 40'},
+                  }
+                },
+              },
+          ],
+          'total': 2,
+        }));
+      }));
+    final repo = ComisionesRepository(api: FinanzasApi(dio));
+    await repo.loadReal(UserRole.asesor);
+    final assigned = repo.findPayment('payment-true', UserRole.asesor)!;
+    final unassigned = repo.findPayment('payment-false', UserRole.asesor)!;
+    expect(requests, ['/finanzas/comisiones']);
+    expect(assigned.clientName, 'Cliente Ejemplo');
+    expect(assigned.advisorName, 'Asesor Ejemplo');
+    expect(assigned.serviceName, 'Modalidad 40');
+    expect(assigned.contractFolio, 'FOLIO-TEST');
+    expect(assigned.scheduledPaymentNumber, 2);
+    expect(assigned.validatedAt, '2026-12-10T19:56:45Z');
+    expect(assigned.paymentMethod, 'Transferencia bancaria');
+    expect(unassigned.scheduledPaymentNumber, isNull);
+    expect(unassigned.validatedAt, isNull);
+    expect(unassigned.paymentFolio, isEmpty);
+  });
+
+  test('describes the structured configuration differences in user language',
+      () {
+    final label = describeConfigurationEvent({
+      'accion': 'actualizar',
+      'fecha_cambio': '2026-12-10T19:56:45Z',
+      'usuarios': {'nombre': 'Administración'},
+      'configuracion_anterior': [
+        {
+          'concepto_id': 1,
+          'concepto': 'Asesor',
+          'porcentaje': '20.00',
+          'receptor_dispersion_id': 'old-id'
+        }
+      ],
+      'configuracion_nueva': [
+        {'concepto_id': 1, 'valor': '25.00', 'receptor_dispersion_id': 'new-id'}
+      ],
+    }, concepts: const {}, receivers: const {
+      'new-id': 'Nombre vinculado'
+    });
+    expect(label, contains('Anterior 20 % · Nuevo 25 %'));
+    expect(label, contains('10/12/2026 · 14:56 h · Administración'));
+    expect(label, contains('Nuevo Nombre vinculado'));
+    expect(label, isNot(contains('old-id')));
+  });
+
   test('advisor list is restricted to assigned payments', () {
     final repository = ComisionesRepository();
     final payments = repository.loadPayments(UserRole.asesor, demoMode: true)!;

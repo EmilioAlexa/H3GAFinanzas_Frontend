@@ -15,6 +15,7 @@ import '../../../auth/auth.dart';
 import '../../../contratos/contratos.dart';
 import '../../controllers/pago_options_controller.dart';
 import '../../controllers/pagos_controller.dart';
+import '../../models/pago_programado_model.dart';
 
 class PagoProgramadoFormPage extends ConsumerStatefulWidget {
   const PagoProgramadoFormPage({super.key});
@@ -38,6 +39,9 @@ class _PagoProgramadoFormPageState
   DateTime? _expected;
   DateTime? _due;
   DateTime? _period;
+  bool _useSuggestedNumber = true;
+  int _numberRequest = 0;
+  AsyncValue<List<PagoProgramadoModel>>? _existingSchedules;
 
   @override
   void dispose() {
@@ -104,20 +108,23 @@ class _PagoProgramadoFormPageState
                       child: Text('${c.folio} · ${c.clienteNombre}',
                           overflow: TextOverflow.ellipsis)))
                   .toList(),
-              onChanged: (value) => setState(() {
-                    _contractId = value;
-                    final changed =
-                        contracts.where((c) => c.id == value).firstOrNull;
-                    if (changed?.codigoServicio != 'APD' &&
-                        (options?.chargeTypes.any((type) =>
-                                type.id == _chargeTypeId && _isPenalty(type)) ??
-                            false)) {
-                      _chargeTypeId = null;
-                      _penaltyReason.clear();
-                    }
-                    _classification = null;
-                    _beneficiaryAmount.clear();
-                  }),
+              onChanged: (value) {
+                setState(() {
+                  _contractId = value;
+                  final changed =
+                      contracts.where((c) => c.id == value).firstOrNull;
+                  if (changed?.codigoServicio != 'APD' &&
+                      (options?.chargeTypes.any((type) =>
+                              type.id == _chargeTypeId && _isPenalty(type)) ??
+                          false)) {
+                    _chargeTypeId = null;
+                    _penaltyReason.clear();
+                  }
+                  _classification = null;
+                  _beneficiaryAmount.clear();
+                });
+                _loadExistingNumbers(value, session.role, newContract: true);
+              },
               validator: (value) =>
                   selectedContract == null ? 'Selecciona un contrato.' : null),
           if (selectedContract != null)
@@ -125,10 +132,12 @@ class _PagoProgramadoFormPageState
                 padding: const EdgeInsets.only(top: AppTheme.space2),
                 child: Text(selectedContract.servicioNombre,
                     style: Theme.of(context).textTheme.bodySmall)),
+          if (selectedContract != null) _scheduleNumbers(session.role),
           const SizedBox(height: AppTheme.space3),
           _fields([
             TextFormField(
                 controller: _number,
+                onChanged: (_) => _useSuggestedNumber = false,
                 inputFormatters: [
                   NumericInput(integerDigits: 5, fractionDigits: 0)
                 ],
@@ -363,6 +372,99 @@ class _PagoProgramadoFormPageState
             const Divider(height: AppTheme.space5),
             ...children
           ]));
+
+  Future<void> _loadExistingNumbers(String? id, UserRole role,
+      {bool newContract = false}) async {
+    final request = ++_numberRequest;
+    if (newContract) {
+      _useSuggestedNumber = true;
+      _number.clear();
+    }
+    if (id == null) return;
+    setState(() => _existingSchedules = const AsyncLoading());
+    try {
+      final repository = ref.read(pagosRepositoryProvider);
+      final schedules = AppEnv.demoMode
+          ? (repository.loadScheduled(role, demoMode: true) ?? [])
+              .where((row) => row.contratoId == id)
+              .toList()
+          : await repository.scheduled(contractId: id);
+      if (!mounted || request != _numberRequest) return;
+      if (_useSuggestedNumber) {
+        final used = schedules.map((row) => row.numeroPago).toSet();
+        var suggested = 1;
+        while (suggested <= 32767 && used.contains(suggested)) {
+          suggested++;
+        }
+        _number.text = suggested <= 32767 ? '$suggested' : '';
+      }
+      setState(() => _existingSchedules = AsyncData(schedules));
+    } catch (error, stack) {
+      if (mounted && request == _numberRequest) {
+        setState(() => _existingSchedules = AsyncError(error, stack));
+      }
+    }
+  }
+
+  Widget _scheduleNumbers(UserRole role) {
+    final schedules = _existingSchedules;
+    if (schedules == null || schedules.isLoading) {
+      return const Text('Consultando números de pago registrados…');
+    }
+    if (schedules.hasError) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          onPressed: () => _loadExistingNumbers(_contractId, role),
+          child: const Text('No se consultaron los números. Reintentar'),
+        ),
+      );
+    }
+    final rows = schedules.requireValue.toList()
+      ..sort((a, b) => a.numeroPago.compareTo(b.numeroPago));
+    return Padding(
+      padding: const EdgeInsets.only(top: AppTheme.space2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (rows.isNotEmpty)
+            Material(
+              type: MaterialType.transparency,
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text('Números registrados (${rows.length})'),
+                subtitle: const Text(
+                    'Para abonar a una obligación existente, usa Pagos recibidos.'),
+                children: [
+                  for (final row in rows)
+                    ListTile(
+                      dense: true,
+                      title: Text('N.º ${row.numeroPago} · ${row.estado}'),
+                      subtitle: Text([
+                        if (row.tipoCobroNombre != null) row.tipoCobroNombre!,
+                        if (row.saldoPendienteConfirmado case final balance?)
+                          'Saldo ${MoneyFormatter.format(balance)}',
+                        if (row.pagosRegistrados > 0)
+                          '${row.pagosRegistrados} pagos vinculados',
+                      ].join(' · ')),
+                    ),
+                ],
+              ),
+            ),
+          const Text(
+              'Número sugerido editable. Confirma que corresponda al nuevo cobro.'),
+          ValueListenableBuilder(
+            valueListenable: _number,
+            builder: (context, value, _) => rows
+                    .any((row) => row.numeroPago == int.tryParse(value.text))
+                ? const Text(
+                    'Este número ya está registrado. Para abonarlo, usa Pagos recibidos.')
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _save(UserRole role, List<ContratoModel> contracts,
       PagoOption? chargeType, bool isPenalty) async {

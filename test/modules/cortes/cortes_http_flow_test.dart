@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/core/network/finanzas_api.dart';
 import 'package:h3ga_finanzas/modules/cortes/controllers/cortes_controller.dart';
 import 'package:h3ga_finanzas/modules/cortes/repositories/cortes_repository.dart';
@@ -23,25 +25,119 @@ Map<String, dynamic> cut([String state = 'Abierto']) => {
     };
 
 void main() {
-  test('detail and preparation share the UUID provider without reloading the list', () async {
+  test(
+      'stored amount, snapshots, transfer and previous status come from this cut',
+      () {
+    final data = cut('Cerrado');
+    data['detalle_corte'] = [
+      {
+        'monto': '125.00',
+        'pagos': {
+          'id': 'payment',
+          'monto': '999.00',
+          'fecha_pago': null,
+          'contratos': {
+            'asesor_id': 'advisor',
+            'usuarios': {'nombre': 'Persona', 'apellido_paterno': 'Prueba'},
+            'servicios': {'id': 10, 'nombre': 'APD'}
+          },
+          'comisiones': [
+            {
+              'valor_aplicado': '25',
+              'tipo_calculo': 'monto_fijo',
+              'monto_comision': '25',
+              'conceptos_dispersion': {'nombre': 'Asesor'},
+              'estados_comisiones': {'nombre': 'Dispersada'},
+              'dispersiones_comision': {
+                'confirmado_en': '2026-11-14T09:59:00Z'
+              },
+            },
+          ],
+        },
+      }
+    ];
+    final result = CortesRepository().mapCut(data, history: [
+      {
+        'estado_anterior': {'nombre': 'Abierto'},
+        'estado_nuevo': {'nombre': 'Cerrado'},
+        'usuarios': {'nombre': 'Actor', 'apellido_paterno': 'Prueba'},
+        'fecha_cambio': '2026-11-14T09:59:00Z'
+      },
+    ]);
+    final movement = result.movements.single;
+    expect(movement.amount, Decimal.parse('125.00'));
+    expect(movement.paymentDate, isNull);
+    expect(movement.advisorName, 'Persona Prueba');
+    expect(movement.distribution.single.showsPercentage, isFalse);
+    expect(movement.distribution.single.confirmedAt, isNotNull);
+    expect(result.history.single.previousStatus, 'Abierto');
+    expect(result.history.single.actor, 'Actor Prueba');
+    expect(result.hasPreview, isFalse);
+  });
+
+  test(
+      'preparation uses its included and excluded groups and commission preview',
+      () {
+    final payment = {
+      'id': 'valid',
+      'monto': '80',
+      'fecha_pago': '2026-11-13T16:00:00Z'
+    };
+    final result =
+        CortesRepository().mapCut(cut('En preparación'), preparation: {
+      'incluidos': {
+        'cantidad': 1,
+        'total_ingresos': '80',
+        'pagos': [payment]
+      },
+      'excluidos': {
+        'cantidad': 1,
+        'total_referencial': '15',
+        'pagos': [
+          {
+            'pago': {...payment, 'id': 'rejected', 'monto': '15'},
+            'motivo': 'Rechazado'
+          },
+        ]
+      },
+      'comisiones_relacionadas': {'cantidad': 1, 'total_comisiones': '20'},
+    });
+    expect(result.hasPreview, isTrue);
+    expect(result.totalAmount, Decimal.fromInt(80));
+    expect(result.commissionAmount, Decimal.fromInt(20));
+    expect(result.commissionCount, 1);
+    expect(result.movements.where((m) => !m.included).single.exclusionReason,
+        'Rechazado');
+  });
+
+  test(
+      'detail and preparation share the UUID provider without reloading the list',
+      () async {
     final requests = <String>[];
-    final dio = Dio()..interceptors.add(InterceptorsWrapper(onRequest: (r,h) {
-      requests.add(r.path);
-      h.resolve(Response(requestOptions: r, data: r.path.endsWith('/historial') ? <dynamic>[] : cut()));
-    }));
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
+        requests.add(r.path);
+        h.resolve(Response(
+            requestOptions: r,
+            data: r.path.endsWith('/historial') ? <dynamic>[] : cut()));
+      }));
     final container = ProviderContainer(overrides: [
-      cortesRepositoryProvider.overrideWith((ref) => CortesRepository(api: FinanzasApi(dio))),
+      cortesRepositoryProvider
+          .overrideWith((ref) => CortesRepository(api: FinanzasApi(dio))),
     ]);
     addTearDown(container.dispose);
     final first = container.listen(corteDetailProvider('real-cut'), (_, __) {});
     final detail = await container.read(corteDetailProvider('real-cut').future);
     first.close();
-    final second = container.listen(corteDetailProvider('real-cut'), (_, __) {});
-    final preparation = await container.read(corteDetailProvider('real-cut').future);
+    final second =
+        container.listen(corteDetailProvider('real-cut'), (_, __) {});
+    final preparation =
+        await container.read(corteDetailProvider('real-cut').future);
     second.close();
     expect(detail.id, preparation.id);
-    expect(requests, ['/finanzas/cortes/real-cut', '/finanzas/cortes/real-cut/historial']);
-  });
+    expect(requests,
+        ['/finanzas/cortes/real-cut', '/finanzas/cortes/real-cut/historial']);
+  }, skip: AppEnv.demoMode);
 
   test(
       'one initial list GET, overlapping refreshes coalesced; mutations reuse POST result',

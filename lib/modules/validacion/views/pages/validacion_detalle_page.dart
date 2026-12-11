@@ -74,7 +74,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   Widget _body(BuildContext context, WidgetRef ref, AuthSessionModel session,
       PagoModel payment) {
     final initial = _isInitial(payment.estado);
-    final awaitingAdmin = payment.estado == 'por autorizar';
+    final awaitingAdmin = awaitsPaymentAuthorization(payment.estado);
     final canFinancialReview =
         session.role == UserRole.administradorFinanciero && initial;
     final canAdminReview =
@@ -264,18 +264,18 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
                               .message,
                           action: TextButton(
                               onPressed: () {
-                              if (evidence!.demoOnly &&
-                                  evidence.previewAsset != null) {
-                                ref.invalidate(
-                                  demoEvidenceAssetProvider(
-                                      evidence.previewAsset!),
-                                );
-                              } else {
-                                ref.invalidate(
-                                    evidenceBytesProvider(evidence.id));
-                              }
-                            },
-                            child: const Text('Reintentar')))
+                                if (evidence!.demoOnly &&
+                                    evidence.previewAsset != null) {
+                                  ref.invalidate(
+                                    demoEvidenceAssetProvider(
+                                        evidence.previewAsset!),
+                                  );
+                                } else {
+                                  ref.invalidate(
+                                      evidenceBytesProvider(evidence.id));
+                                }
+                              },
+                              child: const Text('Reintentar')))
                       : bytes != null && isImage
                           ? Center(
                               child: InteractiveViewer(
@@ -384,7 +384,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   Widget _stateHistory(BuildContext context, PagoModel payment) {
     const states = [
       'Pendiente de revisión financiera',
-      'por autorizar',
+      'Pendiente de autorización',
       'Validado',
     ];
     final activeIndex = _stateIndex(payment.estado);
@@ -419,7 +419,9 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   Widget _progressRow(String label, int index, int activeIndex,
       {required bool isLast, required List<String> history}) {
     final completed =
-        index != activeIndex && history.any((entry) => entry.contains(label));
+        index != activeIndex && history.any((entry) =>
+            entry.contains(label) ||
+            (index == 1 && entry.contains('por autorizar')));
     final current = activeIndex == index;
     final color =
         completed || current ? AppTheme.secondaryDark : AppTheme.lineStrong;
@@ -495,9 +497,8 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
         ),
         const SizedBox(height: AppTheme.space2),
       ],
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
+      LayoutBuilder(builder: (context, constraints) {
+        final approve = FilledButton.icon(
           onPressed: canApprove && !_reviewing
               ? () => _confirmAction(
                     context,
@@ -513,13 +514,9 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
             minimumSize: const Size(48, 48),
           ),
           icon: const Icon(Icons.check_circle_outline),
-          label: Text(positiveLabel),
-        ),
-      ),
-      const SizedBox(height: AppTheme.space2),
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
+          label: Text(positiveLabel, textAlign: TextAlign.center),
+        );
+        final reject = FilledButton.icon(
           onPressed: _reviewing
               ? null
               : () =>
@@ -530,9 +527,26 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
             minimumSize: const Size(48, 48),
           ),
           icon: const Icon(Icons.cancel_outlined),
-          label: const Text('Rechazar pago'),
-        ),
-      ),
+          label: const Text('Rechazar pago', textAlign: TextAlign.center),
+        );
+        if (constraints.maxWidth < 310) {
+          return Wrap(
+              spacing: AppTheme.space2,
+              runSpacing: AppTheme.space2,
+              children: [approve, reject]);
+        }
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Row(children: [
+              Expanded(child: approve),
+              const SizedBox(width: AppTheme.space2),
+              Expanded(child: reject),
+            ]),
+          ),
+        );
+      }),
     ]);
   }
 
@@ -644,7 +658,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
 
   int _stateIndex(String status) => switch (status) {
         'Por revisar' || 'Pendiente de revisión financiera' => 0,
-        'por autorizar' => 1,
+        'por autorizar' || 'Pendiente de autorización' => 1,
         'Validado' => 2,
         _ => -1,
       };
@@ -652,8 +666,11 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   bool _isInitial(String status) =>
       status == 'Por revisar' || status == 'Pendiente de revisión financiera';
 
-  String _displayState(String status) =>
-      status == 'Por revisar' ? 'Pendiente de revisión financiera' : status;
+  String _displayState(String status) => switch (status) {
+        'Por revisar' => 'Pendiente de revisión financiera',
+        'por autorizar' => 'Pendiente de autorización',
+        _ => status,
+      };
 
   Widget _section(BuildContext context, String title, List<Widget> children) =>
       Container(

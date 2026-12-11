@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/config/env.dart';
 import '../../../core/network/finanzas_api.dart';
-import '../../auth/models/user_role_model.dart';
+import '../../auth/auth.dart';
 import '../models/comisiones_state_model.dart';
 import '../models/commission_concept_model.dart';
 import '../models/commission_line_model.dart';
@@ -13,6 +13,7 @@ import '../models/commission_payment_model.dart';
 import '../models/commission_snapshot_model.dart';
 import '../models/dispersion_receiver_model.dart';
 import '../repositories/comisiones_repository.dart';
+import '../utils/configuration_history.dart';
 
 final comisionesRepositoryProvider = Provider<ComisionesRepository>(
     (ref) => ComisionesRepository(api: ref.watch(finanzasApiProvider)));
@@ -160,9 +161,21 @@ class ComisionesController
 final contractualCommissionProvider = FutureProvider.autoDispose
     .family<CommissionPaymentModel, String>((ref, id) async {
   final api = ref.watch(finanzasApiProvider);
-  final contract = await api.detail('/finanzas/contratos/$id');
-  final lines = await api.configuration(id);
-  final history = await api.configurationHistory(id);
+  final role = ref.watch(authControllerProvider).valueOrNull?.role;
+  final state = role == null
+      ? null
+      : ref.watch(comisionesControllerProvider(role)).valueOrNull;
+  final repository = ref.watch(comisionesRepositoryProvider);
+  final (contract, lines, history) = await (
+    api.detail('/finanzas/contratos/$id'),
+    api.configuration(id),
+    api.configurationHistory(id),
+  ).wait;
+  final knownConcepts = {for (final c in repository.concepts) c.id: c.name};
+  final knownReceivers = {
+    for (final r in state?.receivers ?? <DispersionReceiverModel>[])
+      r.id: r.name
+  };
   return CommissionPaymentModel(
       id: id,
       paymentFolio: '',
@@ -186,8 +199,8 @@ final contractualCommissionProvider = FutureProvider.autoDispose
               percentage: Decimal.parse(apiText(r['valor']))))
           .toList(),
       configurationHistory: history
-          .map((r) =>
-              '${r['fecha_cambio']} - ${r['configuracion_anterior']} -> ${r['configuracion_nueva']}')
+          .map((event) => describeConfigurationEvent(event,
+              concepts: knownConcepts, receivers: knownReceivers))
           .toList());
 });
 
@@ -199,5 +212,7 @@ String _fullName(Map<String, dynamic> person) => [
 
 String _receiverName(Map<String, dynamic> receiver) {
   final external = apiText(receiver['nombre_externo']);
-  return external.isNotEmpty ? external : _fullName(apiMap(receiver['usuarios_receptor']));
+  return external.isNotEmpty
+      ? external
+      : _fullName(apiMap(receiver['usuarios_receptor']));
 }

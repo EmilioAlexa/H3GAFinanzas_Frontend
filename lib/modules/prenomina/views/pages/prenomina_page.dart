@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/responsive/responsive.dart';
+import '../../../../core/utils/financial_date_format.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_data_column.dart';
@@ -21,6 +22,7 @@ import '../../controllers/prenomina_controller.dart';
 import '../../fixtures/prenomina_demo_fixtures.dart';
 import '../../models/prenomina_cut_model.dart';
 import '../../models/prenomina_model.dart';
+import '../prenomina_status.dart';
 
 class PrenominaPage extends ConsumerStatefulWidget {
   const PrenominaPage({super.key});
@@ -159,8 +161,11 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
             total: Decimal.zero,
             generated: true);
     final controller = ref.read(prenominaControllerProvider.notifier);
-    final generated =
-        controller.forCut(cut.id).every((item) => item.status == 'Preparada');
+    final status = AppEnv.demoMode
+        ? (controller.forCut(cut.id).every((item) => item.status == 'Preparada')
+            ? 'Preparada'
+            : 'En preparación')
+        : cut.status;
     return Container(
       padding: const EdgeInsets.all(AppTheme.space5),
       decoration: BoxDecoration(
@@ -210,9 +215,8 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
                   amount,
                   const SizedBox(height: AppTheme.space3),
                   AppBadge(
-                    label: generated ? 'Preparada' : 'En preparación',
-                    tone:
-                        generated ? AppBadgeTone.success : AppBadgeTone.warning,
+                    label: status,
+                    tone: prenominaTone(status),
                   ),
                 ],
               )
@@ -220,8 +224,8 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
                 Expanded(child: period),
                 Expanded(child: amount),
                 AppBadge(
-                  label: generated ? 'Preparada' : 'En preparación',
-                  tone: generated ? AppBadgeTone.success : AppBadgeTone.warning,
+                  label: status,
+                  tone: prenominaTone(status),
                 ),
               ]);
       }),
@@ -284,9 +288,7 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
                 label: 'Estado',
                 value: (item) => AppBadge(
                   label: item.status,
-                  tone: item.status == 'Preparada'
-                      ? AppBadgeTone.success
-                      : AppBadgeTone.warning,
+                  tone: prenominaTone(item.status),
                 ),
               ),
             ],
@@ -315,9 +317,7 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
             Expanded(child: Text(MoneyFormatter.format(item.total))),
             AppBadge(
               label: item.status,
-              tone: item.status == 'Preparada'
-                  ? AppBadgeTone.success
-                  : AppBadgeTone.warning,
+              tone: prenominaTone(item.status),
             ),
           ]),
           const Align(
@@ -335,7 +335,8 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
             .map((c) => PrenominaCutModel(
                 id: c.id,
                 name: c.folio,
-                period: '${c.periodStart} / ${c.periodEndInclusive}',
+                period: FinancialDateFormat.cutPeriod(
+                    c.periodStart, c.periodEndExclusive),
                 status: c.status,
                 people: 0,
                 operations: c.includedCount,
@@ -350,8 +351,12 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
           Builder(builder: (context) {
             final recipients =
                 items.where((item) => item.cutId == cut.id).toList();
-            final generated = recipients.isNotEmpty &&
-                recipients.every((item) => item.status == 'Preparada');
+            final status = AppEnv.demoMode
+                ? (recipients.isNotEmpty &&
+                        recipients.every((item) => item.status == 'Preparada')
+                    ? 'Preparada'
+                    : cut.status)
+                : recipients.firstOrNull?.status ?? cut.status;
             final total = recipients.fold(
               Decimal.zero,
               (sum, item) => sum + item.total,
@@ -371,9 +376,8 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
                 children: [
                   Text(MoneyFormatter.format(displayTotal)),
                   AppBadge(
-                    label: generated ? 'Preparada' : cut.status,
-                    tone:
-                        generated ? AppBadgeTone.success : AppBadgeTone.warning,
+                    label: status,
+                    tone: prenominaTone(status),
                   ),
                   const Icon(Icons.chevron_right),
                 ],
