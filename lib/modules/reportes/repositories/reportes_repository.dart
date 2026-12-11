@@ -54,6 +54,10 @@ class ReportesRepository {
                 r['contrato'] ??
                 r['periodo']),
             subtitle: apiText(r['beneficiario'] ?? r['periodo']),
+            period: r['periodo']?.toString(),
+            average: r['porcentaje_aplicado_promedio'] == null
+                ? null
+                : money(r['porcentaje_aplicado_promedio']),
             service: r['servicio']?.toString(),
             amount: money(r['monto_comision'] ?? r['monto']),
             hasAmount: apiText(r['monto_comision'] ?? r['monto']).isNotEmpty,

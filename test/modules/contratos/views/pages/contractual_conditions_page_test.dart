@@ -59,6 +59,21 @@ Future<void> main() async {
     }, skip: AppEnv.demoMode);
   }
 
+  testWidgets('shows the active contract conflict and preserves the form',
+      (tester) async {
+    final api = _Api()..activeConflict = true;
+    await _mountForm(tester, api, 'M10', UserRole.asesor);
+    await _select(tester, 'Cliente', 'Cliente prueba');
+    await _select(tester, 'Tipo de servicio', 'M10');
+    await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 15));
+    final save = find.widgetWithText(FilledButton, 'Crear contrato');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text(_Api.activeMessage), findsOneWidget);
+    expect(find.text('Destino del contrato'), findsNothing);
+  }, skip: AppEnv.demoMode);
+
   for (final (before, after) in [
     ('M40', 'APD'),
     ('M10', 'APD'),
@@ -421,6 +436,18 @@ class _Api {
           'pagination': {'totalPages': 1},
         }));
       } else if (request.method == 'POST') {
+        if (activeConflict) {
+          handler.reject(DioException(
+              requestOptions: request,
+              response: Response(
+                  requestOptions: request,
+                  statusCode: 409,
+                  data: {
+                    'codigo': 'CLIENTE_CON_CONTRATO_ACTIVO',
+                    'message': activeMessage
+                  })));
+          return;
+        }
         payload = Map<String, dynamic>.from(request.data as Map);
         handler.resolve(Response(
             requestOptions: request,
@@ -440,6 +467,9 @@ class _Api {
   Map<String, dynamic>? payload;
   String code = 'M10';
   int catalogRequests = 0;
+  static const activeMessage =
+      'Este cliente ya tiene un contrato activo. Debe finalizarlo o cancelarlo antes de contratar otro servicio.';
+  bool activeConflict = false;
   bool catalogError = false;
   bool allServices = false;
   int clientRequests = 0;

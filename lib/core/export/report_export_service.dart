@@ -31,7 +31,7 @@ abstract final class ReportExportService {
           pw.SizedBox(height: 18),
           pw.TableHelper.fromTextArray(
             headers: headers,
-            data: [for (final row in rows) _values(row)],
+            data: [for (final row in rows) _values(report.type, row)],
             headerStyle: const pw.TextStyle(fontWeight: pw.FontWeight.bold),
             headerDecoration: const pw.BoxDecoration(
               color: pdf_package.PdfColor.fromInt(0xffe5f2f2),
@@ -67,7 +67,7 @@ abstract final class ReportExportService {
       sheet.setColumnWidth(column, column == 0 ? 28 : 24);
     }
     for (var index = 0; index < rows.length; index++) {
-      final values = _values(rows[index]);
+      final values = _values(report.type, rows[index]);
       for (var column = 0; column < values.length; column++) {
         sheet.updateCell(
           CellIndex.indexByColumnRow(columnIndex: column, rowIndex: index + 5),
@@ -78,23 +78,28 @@ abstract final class ReportExportService {
     return Uint8List.fromList(workbook.encode() ?? const <int>[]);
   }
 
-  static List<String> _headers(ReportType type) => const [
+  static List<String> _headers(ReportType type) => [
+        'Período',
         'Concepto',
         'Detalle',
         'Servicio',
         'Movimientos',
         'Importe',
         'Porcentaje',
+        if (type == ReportType.comisionesTipoVenta) '% aplicado promedio',
         'Estado',
       ];
 
-  static List<String> _values(ReportRowModel row) => [
+  static List<String> _values(ReportType type, ReportRowModel row) => [
+        row.period ?? '',
         row.title,
         row.subtitle ?? '',
         row.service ?? '',
         row.count?.toString() ?? '',
-        _money(row.amount),
+        row.hasAmount ? _money(row.amount) : '',
         row.percentage?.toString() ?? '',
+        if (type == ReportType.comisionesTipoVenta)
+          row.average?.toString() ?? '',
         row.status ?? '',
       ];
 

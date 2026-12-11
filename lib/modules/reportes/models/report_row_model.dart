@@ -5,6 +5,7 @@ class ReportRowModel {
     required this.title,
     required this.amount,
     this.subtitle,
+    this.period,
     this.service,
     this.count,
     this.percentage,
@@ -15,6 +16,7 @@ class ReportRowModel {
 
   final String title;
   final String? subtitle;
+  final String? period;
   final String? service;
   final int? count;
   final Decimal amount;

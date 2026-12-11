@@ -1,8 +1,10 @@
 import 'package:decimal/decimal.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/network/api_error_model.dart';
@@ -1030,6 +1032,22 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
         ),
       );
 
+  String _creationError(Object error) {
+    if (error is DioException && error.response?.statusCode == 409) {
+      final data = error.response?.data;
+      if (data is Map &&
+          const {
+            'CLIENTE_CON_CONTRATO_ACTIVO',
+            'CONTRATO_ANTERIOR_SIN_CIERRE',
+            'CONTRATO_ANTERIOR_CON_PENDIENTES',
+          }.contains(data['codigo']) &&
+          data['message'] is String) {
+        return data['message'] as String;
+      }
+    }
+    return ApiErrorModel.fromObject(error).message;
+  }
+
   Future<void> _pickDocument() async {
     final file = await createFilePlatform().chooseFile(allowPng: true);
 
@@ -1128,8 +1146,8 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
         if (context.mounted) context.go('/contratos/${contract.id}');
       } catch (error) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(ApiErrorModel.fromObject(error).message)));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(_creationError(error))));
         }
       } finally {
         if (mounted) setState(() => _saving = false);

@@ -9,12 +9,14 @@ import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/utils/payment_alert_rules.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_data_column.dart';
+import '../../../../core/widgets/app_filter_button.dart';
 import '../../../../core/widgets/app_filter_dropdown.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_responsive_collection.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
+import '../../../contratos/controllers/servicios_controller.dart';
 import '../../controllers/pagos_controller.dart';
 import '../../models/pago_programado_model.dart';
 import '../widgets/scheduled_payment_dialog.dart';
@@ -29,6 +31,17 @@ class PagosProgramadosPage extends ConsumerStatefulWidget {
 
 class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
   bool _upcoming = false;
+  bool _expanded = false;
+  String _query = '';
+  String? _service;
+  String? _status;
+  int _page = 1;
+  static const _pageSize = 5;
+
+  void _filter(VoidCallback change) => setState(() {
+        change();
+        _page = 1;
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -76,9 +89,26 @@ class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
   Widget _content(BuildContext context, WidgetRef ref, UserRole role,
       List<PagoProgramadoModel> all) {
     final now = DateTime.now();
-    final rows = _upcoming
-        ? all.where((row) => venceEnProximos30Dias(row, now)).toList()
-        : all;
+    final catalogs = ref.watch(serviciosControllerProvider);
+    final names = {
+      ...?catalogs.valueOrNull?.map((s) => s.nombre),
+      ...all.map((p) => p.servicioNombre).where((s) => s.isNotEmpty)
+    };
+    final query = _query.trim().toLowerCase();
+    final filtered = all
+        .where((p) =>
+            (_service == null || p.servicioNombre == _service) &&
+            (_status == null ||
+                (AppEnv.demoMode ? p.estado : p.estadoOperativo) == _status) &&
+            (!_upcoming || venceEnProximos30Dias(p, now)) &&
+            (p.clienteNombre.toLowerCase().contains(query) ||
+                p.contratoFolio.toLowerCase().contains(query)))
+        .toList();
+    final pages =
+        filtered.isEmpty ? 1 : (filtered.length + _pageSize - 1) ~/ _pageSize;
+    final page = _page.clamp(1, pages);
+    final start = (page - 1) * _pageSize;
+    final rows = filtered.skip(start).take(_pageSize).toList();
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppTheme.space6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -102,23 +132,46 @@ class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
                   'Programar un pago representa un cobro esperado; no registra un pago recibido.'),
           const SizedBox(height: AppTheme.space4),
         ],
-        Align(
-          alignment: Alignment.centerLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 258),
-            child: AppFilterDropdown<bool>(
-              label: 'Vencimiento',
-              value: _upcoming,
-              items: const [
-                DropdownMenuItem(
-                    value: false, child: Text('Todos los vencimientos')),
-                DropdownMenuItem(
-                    value: true, child: Text('Próximos a vencer (30 días)')),
-              ],
-              onChanged: (value) => setState(() => _upcoming = value ?? false),
-            ),
-          ),
-        ),
+        Wrap(spacing: AppTheme.space2, runSpacing: AppTheme.space2, children: [
+          SizedBox(
+              width: 330,
+              child: TextField(
+                  onChanged: (value) => _filter(() => _query = value),
+                  decoration: const InputDecoration(
+                      hintText: 'Buscar por cliente o folio…',
+                      prefixIcon: Icon(Icons.search),
+                      isDense: true,
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 16, vertical: 14)))),
+          AppFilterButton(
+              expanded: _expanded,
+              onPressed: () => setState(() => _expanded = !_expanded)),
+          if (_expanded) ...[
+            _selector(
+                'Todos los servicios',
+                _service,
+                {...names, if (_service != null) _service!},
+                (s) => _filter(() => _service = s)),
+            _selector(
+                'Todos los estados',
+                _status,
+                const ['Pendiente', 'Cubierto', 'Vencido', 'Cancelado'],
+                (s) => _filter(() => _status = s)),
+            SizedBox(
+                width: 258,
+                child: AppFilterDropdown<bool>(
+                    label: 'Vencimiento',
+                    value: _upcoming,
+                    items: const [
+                      DropdownMenuItem(
+                          value: false, child: Text('Todos los vencimientos')),
+                      DropdownMenuItem(
+                          value: true,
+                          child: Text('Próximos a vencer (30 días)'))
+                    ],
+                    onChanged: (v) => _filter(() => _upcoming = v ?? false))),
+          ],
+        ]),
         const SizedBox(height: AppTheme.space3),
         if (rows.isEmpty)
           AppStatePanel(
@@ -128,7 +181,7 @@ class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
                   : 'Sin pagos programados',
               message: _upcoming
                   ? 'No hay obligaciones pendientes con vencimiento dentro de los próximos 30 días.'
-                  : 'No hay registros para este perfil.')
+                  : 'No hay obligaciones que coincidan con la búsqueda y los filtros.')
         else
           AppResponsiveCollection<PagoProgramadoModel>(
             rows: rows,
@@ -167,20 +220,58 @@ class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
                   value: (p) => Text(p.montoEsperado == null
                       ? 'Sin monto'
                       : MoneyFormatter.format(p.montoEsperado!))),
-              AppDataColumn(
-                  label: 'Estado',
-                  value: (p) => AppBadge(
-                      label: p.estado,
-                      tone: p.estado == 'Cubierto'
-                          ? AppBadgeTone.success
-                          : AppBadgeTone.warning)),
+              AppDataColumn(label: 'Estado', value: (p) => _badge(p)),
             ],
             compactCardBuilder: (context, p) => InkWell(
                 onTap: () => showScheduledPayment(context, ref, p, role),
                 child: _card(context, p)),
           ),
+        const Divider(height: AppTheme.space6),
+        Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                  'Mostrando ${rows.isEmpty ? 0 : start + 1}–${start + rows.length} de ${filtered.length} obligaciones'),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                    tooltip: 'Página anterior',
+                    onPressed: page > 1
+                        ? () => setState(() => _page = page - 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_left)),
+                Text('$page de $pages'),
+                IconButton(
+                    tooltip: 'Página siguiente',
+                    onPressed: page < pages
+                        ? () => setState(() => _page = page + 1)
+                        : null,
+                    icon: const Icon(Icons.chevron_right)),
+              ])
+            ]),
       ]),
     );
+  }
+
+  Widget _selector(String all, String? value, Iterable<String> options,
+          ValueChanged<String?> changed) =>
+      SizedBox(
+          width: 220,
+          child: AppFilterDropdown<String>(
+              value: value ?? '',
+              label: all,
+              items: [
+                DropdownMenuItem(value: '', child: Text(all)),
+                for (final name in options)
+                  DropdownMenuItem(value: name, child: Text(name))
+              ],
+              onChanged: (v) => changed(v == '' ? null : v)));
+
+  Widget _badge(PagoProgramadoModel p) {
+    final state = AppEnv.demoMode ? p.estado : p.estadoOperativo;
+    return AppBadge(
+        label: state ?? 'Sin estado operativo',
+        tone: scheduledPaymentTone(state));
   }
 
   Widget _card(BuildContext context, PagoProgramadoModel p) => Container(
@@ -194,11 +285,7 @@ class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
             Expanded(
                 child: Text(p.clienteNombre,
                     style: const TextStyle(fontWeight: FontWeight.w700))),
-            AppBadge(
-                label: p.estado,
-                tone: p.estado == 'Cubierto'
-                    ? AppBadgeTone.success
-                    : AppBadgeTone.warning)
+            _badge(p)
           ]),
           Text('${p.contratoFolio} · ${p.servicioNombre}'),
           const Divider(height: AppTheme.space4),

@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,17 +8,21 @@ import '../../../../app/theme/app_theme.dart';
 import '../../../../core/export/document_export_service.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_back_button.dart';
+import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_data_column.dart';
 import '../../../../core/widgets/app_metric_card.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_responsive_collection.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
+import '../../../pagos/controllers/pagos_controller.dart';
+import '../../../pagos/models/pago_programado_model.dart';
 import '../../controllers/contratos_controller.dart';
 import '../../controllers/servicios_controller.dart';
 import '../../models/contrato_model.dart';
 import '../../models/servicio_model.dart';
 import '../../repositories/contratos_repository.dart';
+import '../presentation/contract_state_tone.dart';
 
 class ServicioDetallePage extends ConsumerWidget {
   const ServicioDetallePage({required this.servicioClave, super.key});
@@ -147,7 +152,21 @@ class ServicioDetallePage extends ConsumerWidget {
               ),
             ],
           ),
-          _serviceMetrics(service),
+          if (AppEnv.demoMode)
+            _serviceMetrics(service, items, const [])
+          else
+            Consumer(
+                builder: (context, ref, _) => ref.watch(_serviceSchedules).when(
+                    loading: () => const LinearProgressIndicator(),
+                    error: (_, stack) => AppStatePanel(
+                        icon: Icons.cloud_off_outlined,
+                        title: 'No se pudieron consultar las obligaciones',
+                        message: 'Vuelve a cargar los indicadores.',
+                        action: TextButton(
+                            onPressed: () => ref.invalidate(_serviceSchedules),
+                            child: const Text('Reintentar'))),
+                    data: (schedules) =>
+                        _serviceMetrics(service, items, schedules))),
           const SizedBox(height: AppTheme.space4),
           if (items.isEmpty)
             const AppStatePanel(
@@ -187,13 +206,25 @@ class ServicioDetallePage extends ConsumerWidget {
                           Text(item.cantidadPagos?.toString() ?? '?')),
                   AppDataColumn(
                       label: 'Estado',
-                      value: (item) => Text(item.estadoNombre)),
+                      value: (item) => AppBadge(
+                          label: item.estadoNombre,
+                          tone: contractStateTone(item.estadoNombre))),
                 ],
                 onRowTap: (item) => context.go('/contratos/${item.id}'),
-                compactCardBuilder: (context, item) => ListTile(
-                    title: Text(item.clienteNombre),
-                    subtitle: Text('${item.folio} ? ${item.estadoNombre}'),
-                    trailing: const Icon(Icons.chevron_right)),
+                compactCardBuilder: (context, item) => Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                        title: Text(item.clienteNombre),
+                        subtitle: Wrap(
+                            spacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(item.folio),
+                              AppBadge(
+                                  label: item.estadoNombre,
+                                  tone: contractStateTone(item.estadoNombre))
+                            ]),
+                        trailing: const Icon(Icons.chevron_right))),
               ),
             ),
           if (service.clave == 'apd') ...[
@@ -205,29 +236,66 @@ class ServicioDetallePage extends ConsumerWidget {
     );
   }
 
-  Widget _serviceMetrics(ServicioModel service) {
-    final values = switch (service.clave) {
-      'm10' => const [
-          ('Contratos activos', '184', 'Periodo actual'),
-          ('Pagos esperados', r'$742,500', 'Este mes'),
-          ('Con atraso', '12 contratos', 'Requieren seguimiento'),
-        ],
-      'm40' => const [
-          ('Contratos activos', '248', 'Periodo actual'),
-          ('Pagos esperados', r'$742,500', 'Este mes'),
-          ('Con atraso', '12 contratos', 'Requieren seguimiento'),
-        ],
-      'm40-retroactiva' => const [
-          ('Contratos activos', '37', 'Periodo actual'),
-          ('Pagos esperados', '14', 'Pago único'),
-          ('Con atraso', '3 pagos', 'Requieren seguimiento'),
-        ],
-      _ => const [
-          ('Procesos activos', '96', 'En curso'),
-          ('Recursos recibidos', r'$2.4 M', 'Periodo actual'),
-          ('Cobros pendientes', r'$528,400', '12 clientes'),
-        ],
-    };
+  Widget _serviceMetrics(ServicioModel service, List<ContratoModel> contracts,
+      List<PagoProgramadoModel> schedules) {
+    final ids = contracts.map((c) => c.id).toSet();
+    final obligations = schedules.where((p) => ids.contains(p.contratoId));
+    final pending = obligations.where((p) => p.estadoOperativo == 'Pendiente');
+    final overdue =
+        obligations.where((p) => p.estadoOperativo == 'Vencido').length;
+    final counted = service.clave == 'm40-retroactiva';
+    final knownBalances = pending
+        .map((p) => p.saldoPendienteConfirmado)
+        .whereType<Decimal>()
+        .toList();
+    final pendingValue = counted
+        ? pending.length.toString()
+        : knownBalances.length == pending.length
+            ? MoneyFormatter.format(
+                knownBalances.fold(Decimal.zero, (a, b) => a + b))
+            : 'Sin confirmar';
+
+    final values = !AppEnv.demoMode
+        ? [
+            (
+              'Contratos activos',
+              contracts
+                  .where((c) => c.estadoNombre == 'Activo')
+                  .length
+                  .toString(),
+              'Cartera del servicio'
+            ),
+            (
+              'Pagos esperados',
+              pendingValue,
+              counted
+                  ? 'Obligaciones pendientes'
+                  : 'Saldo de obligaciones pendientes'
+            ),
+            ('Con atraso', overdue.toString(), 'Obligaciones vencidas'),
+          ]
+        : switch (service.clave) {
+            'm10' => const [
+                ('Contratos activos', '184', 'Periodo actual'),
+                ('Pagos esperados', r'$742,500', 'Este mes'),
+                ('Con atraso', '12 contratos', 'Requieren seguimiento'),
+              ],
+            'm40' => const [
+                ('Contratos activos', '248', 'Periodo actual'),
+                ('Pagos esperados', r'$742,500', 'Este mes'),
+                ('Con atraso', '12 contratos', 'Requieren seguimiento'),
+              ],
+            'm40-retroactiva' => const [
+                ('Contratos activos', '37', 'Periodo actual'),
+                ('Pagos esperados', '14', 'Pago único'),
+                ('Con atraso', '3 pagos', 'Requieren seguimiento'),
+              ],
+            _ => const [
+                ('Procesos activos', '96', 'En curso'),
+                ('Recursos recibidos', r'$2.4 M', 'Periodo actual'),
+                ('Cobros pendientes', r'$528,400', '12 clientes'),
+              ],
+          };
     return LayoutBuilder(builder: (context, constraints) {
       final compact = constraints.maxWidth < 600;
       final width = compact ? 210.0 : (constraints.maxWidth - 24) / 3;
@@ -242,10 +310,8 @@ class ServicioDetallePage extends ConsumerWidget {
                 width: width,
                 child: AppMetricCard(
                   label: values[index].$1,
-                  value: AppEnv.demoMode ? values[index].$2 : '—',
-                  detail: AppEnv.demoMode
-                      ? values[index].$3
-                      : 'Pendiente de integración',
+                  value: values[index].$2,
+                  detail: values[index].$3,
                   icon: switch (index) {
                     0 => Icons.description_outlined,
                     1 => Icons.account_balance_wallet_outlined,
@@ -378,3 +444,6 @@ class _PipelineStep extends StatelessWidget {
 final servicioDetailProvider = FutureProvider.autoDispose
     .family<ServicioModel, int>(
         (ref, id) => ref.watch(contratosRepositoryProvider).serviceDetail(id));
+
+final _serviceSchedules = FutureProvider.autoDispose<List<PagoProgramadoModel>>(
+    (ref) => ref.watch(pagosRepositoryProvider).scheduled());

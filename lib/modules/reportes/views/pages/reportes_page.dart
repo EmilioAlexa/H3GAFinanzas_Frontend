@@ -130,7 +130,9 @@ class _ReportOverview extends ConsumerWidget {
               label:
                   'Ingresos validados · ${filters.granularity.toLowerCase()}',
               value: _compactMoney(income.total),
-              detail: 'Últimas 8 semanas',
+              detail: income.serverCalculated
+                  ? 'Período consultado'
+                  : 'Últimas 8 semanas',
               icon: Icons.show_chart_outlined,
             ),
             AppMetricCard(
@@ -351,6 +353,14 @@ class _ReportFilters extends ConsumerWidget {
     final filters = ref.watch(reportesControllerProvider);
     final showSaleType = reportType == ReportType.comisionesTipoVenta;
     final showMethod = reportType == ReportType.pagosMetodo;
+    final methods = controller.demoMode
+        ? const ['Todos los métodos', 'Transferencia', 'Depósito', 'Efectivo']
+        : const [
+            'Todos los métodos',
+            'Transferencia bancaria',
+            'Depósito bancario',
+            'Efectivo'
+          ];
     if (reportType == null) {
       return Container(
         padding: const EdgeInsets.all(AppTheme.space4),
@@ -397,12 +407,7 @@ class _ReportFilters extends ConsumerWidget {
             _fixedSelect(
               label: 'Método de pago',
               value: filters.paymentMethod,
-              values: const [
-                'Todos los métodos',
-                'Transferencia',
-                'Depósito',
-                'Efectivo',
-              ],
+              values: methods,
               onChanged: (value) {
                 if (value != null) controller.setPaymentMethod(value);
               },
@@ -460,12 +465,11 @@ class _ReportFilters extends ConsumerWidget {
                 child: AppFilterDropdown<String>(
                   value: filters.saleType,
                   label: 'Tipo de venta',
-                  items: const [
+                  items: [
                     'Todos los tipos',
                     'Cambaceo',
                     'Marketing',
-                    'Referidor',
-                    'Bróker',
+                    if (controller.demoMode) ...['Referidor', 'Bróker'],
                     'Sin tipo de venta registrado',
                   ]
                       .map((item) =>
@@ -482,12 +486,7 @@ class _ReportFilters extends ConsumerWidget {
                 child: AppFilterDropdown<String>(
                   value: filters.paymentMethod,
                   label: 'Método de pago',
-                  items: const [
-                    'Todos los métodos',
-                    'Transferencia',
-                    'Depósito',
-                    'Efectivo'
-                  ]
+                  items: methods
                       .map((item) =>
                           DropdownMenuItem(value: item, child: Text(item)))
                       .toList(),
@@ -662,6 +661,16 @@ Future<void> _showExportDialog(
   final values = selection.split('|');
   final selectedFormat = values.first;
   final selectedPeriod = values.length > 1 ? values[1] : 'Periodo actual';
+  final exportPeriod = report.serverCalculated
+      ? [
+          '${MoneyFormatter.formatDate(filters.from)} – ${MoneyFormatter.formatDate(filters.to)}',
+          filters.granularity,
+          filters.service,
+          filters.saleType,
+          filters.paymentMethod,
+          if (filters.compare) 'Comparación con el período anterior',
+        ].join(' · ')
+      : selectedPeriod;
   final rows = selectedPeriod == 'Todo el historial'
       ? report.rows
       : _filteredRows(report, filters);
@@ -670,7 +679,7 @@ Future<void> _showExportDialog(
       final bytes = await ReportExportService.pdf(
         report: report,
         rows: rows,
-        period: selectedPeriod,
+        period: exportPeriod,
       );
       await Printing.sharePdf(
         bytes: bytes,
@@ -680,7 +689,7 @@ Future<void> _showExportDialog(
       final bytes = ReportExportService.excel(
         report: report,
         rows: rows,
-        period: selectedPeriod,
+        period: exportPeriod,
       );
       // The platform implementation downloads on web and opens the save
       // dialog on desktop/mobile.
@@ -722,7 +731,8 @@ Widget _detailTable(
             label: '% del total',
             numeric: true,
             showOnMedium: false,
-            value: (row) => Text('${row.percentage ?? Decimal.zero}%')),
+            value: (row) =>
+                Text(row.percentage == null ? '—' : '${row.percentage}%')),
         AppDataColumn(
             label: 'Estado',
             showOnMedium: false,
@@ -731,11 +741,11 @@ Widget _detailTable(
     ReportType.comisionesTipoVenta => <AppDataColumn<ReportRowModel>>[
         AppDataColumn(label: 'Tipo de venta', value: (row) => Text(row.title)),
         AppDataColumn(
-            label: 'Ventas',
+            label: 'Pagos',
             numeric: true,
             value: (row) => Text('${row.count ?? 0}')),
         AppDataColumn(
-            label: '% promedio asesor',
+            label: '% aplicado promedio',
             numeric: true,
             showOnMedium: false,
             value: (row) =>
@@ -761,7 +771,8 @@ Widget _detailTable(
             label: 'Porcentaje',
             numeric: true,
             showOnMedium: false,
-            value: (row) => Text('${row.percentage ?? Decimal.zero}%')),
+            value: (row) =>
+                Text(row.percentage == null ? '—' : '${row.percentage}%')),
         AppDataColumn(
             label: 'Importe',
             numeric: true,
@@ -784,7 +795,8 @@ Widget _detailTable(
             label: '% del total',
             numeric: true,
             showOnMedium: false,
-            value: (row) => Text('${row.percentage ?? Decimal.zero}%')),
+            value: (row) =>
+                Text(row.percentage == null ? '—' : '${row.percentage}%')),
       ],
     ReportType.ingresos => <AppDataColumn<ReportRowModel>>[
         AppDataColumn(label: 'Periodo', value: (row) => Text(row.title)),
@@ -795,7 +807,8 @@ Widget _detailTable(
         AppDataColumn(
             label: '% del total',
             numeric: true,
-            value: (row) => Text('${row.percentage ?? Decimal.zero}%')),
+            value: (row) =>
+                Text(row.percentage == null ? '—' : '${row.percentage}%')),
       ],
   };
   return _panel(
@@ -824,7 +837,7 @@ Widget _rowCard(BuildContext context, ReportType type, ReportRowModel row) =>
         Text(row.title, style: const TextStyle(fontWeight: FontWeight.w700)),
         if (row.subtitle != null) Text(row.subtitle!),
         if (row.service != null) Text(row.service!),
-        if (row.count != null) Text('${_countLabel(type)}: ${row.count}'),
+        if (row.count != null) Text('Pagos: ${row.count}'),
         const SizedBox(height: AppTheme.space2),
         Row(children: [
           Expanded(
@@ -832,7 +845,7 @@ Widget _rowCard(BuildContext context, ReportType type, ReportRowModel row) =>
                   style: const TextStyle(fontWeight: FontWeight.w700))),
           if (row.percentage != null) Text('${row.percentage}%'),
         ]),
-        if (row.average != null) Text('Promedio asesor: ${row.average}%'),
+        if (row.average != null) Text('Promedio aplicado: ${row.average}%'),
         if (row.status != null) ...[
           const SizedBox(height: AppTheme.space2),
           _statusBadge(row.status!),
@@ -1037,7 +1050,7 @@ String _totalLabel(ReportType type) => switch (type) {
       ReportType.comisionesDestino ||
       ReportType.comisionesTipoVenta =>
         'Comisiones',
-      ReportType.imss => 'Importe reportado al IMSS',
+      ReportType.imss => 'Dispersado con destino IMSS',
       ReportType.pagosMetodo => 'Pagos validados',
     };
 
@@ -1060,9 +1073,6 @@ String _tableSubtitle(ReportType type) => switch (type) {
       ReportType.pagosMetodo =>
         'Solo pagos validados; pagos programados no se incluyen.',
     };
-
-String _countLabel(ReportType type) =>
-    type == ReportType.comisionesTipoVenta ? 'Ventas' : 'Pagos';
 
 List<ReportPointModel> _pointsForGranularity(
   List<ReportPointModel> weeklyPoints,
