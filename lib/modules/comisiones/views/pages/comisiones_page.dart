@@ -147,7 +147,7 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
     final pendingMine = payments.fold(Decimal.zero, (sum, payment) {
       final advisor = payment.snapshot.where((item) => item.conceptId == 1);
       return sum +
-          (advisor.isNotEmpty && advisor.first.status == 'pendiente'
+          (advisor.isNotEmpty && advisor.first.isPendingDisbursement
               ? advisor.first.amount
               : Decimal.zero);
     });

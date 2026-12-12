@@ -34,22 +34,66 @@ void main() {
     expect(calls, 1);
     expect(result!.isAdvisor, true);
     expect(result.metrics.map((metric) => metric.label), [
-      'Ingresos del periodo',
-      'Por cobrar',
-      'Pendientes de validación',
+      'Clientes asignados',
       'Contratos activos',
-      'Comisiones generadas',
+      'Cobros próximos',
+      'Evidencias por corregir',
+      'Mis comisiones',
     ]);
-    expect(result.metrics[1].value, r'$386200.25');
+    expect(result.metrics.last.value, r'$42.35');
     expect(
         result.metrics
-            .where((m) => m.label == 'Comisiones generadas')
-            .single
-            .value,
-        r'$42.35');
+            .take(4)
+            .every((metric) => metric.value == 'No disponible'),
+        true);
+    expect(
+        result.metrics.any((metric) =>
+            metric.label == 'Por cobrar' ||
+            metric.label == 'Ingresos del periodo' ||
+            metric.label == 'Comisiones generadas'),
+        false);
     expect(result.collections, isEmpty);
     expect(result.totalValidated.toString(), '0');
   });
+  for (final role in [
+    UserRole.administrador,
+    UserRole.administradorFinanciero
+  ]) {
+    test('administrative dashboard preserves its metrics for $role', () async {
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+          handler.resolve(Response(requestOptions: request, data: {
+            'alcance': 'global',
+            'indicadores': {
+              'ingresos_periodo': '0.00',
+              'por_cobrar_conocido': '386200.25',
+              'por_cobrar_completo': true,
+              'comisiones_generadas': '42.35',
+              'contratos_activos': 0,
+              'pagos_pendientes_validacion': {
+                'stock': 0,
+                'monto_stock': '0.00'
+              },
+            },
+          }));
+        }));
+      final result =
+          (await DashboardRepository(demoMode: false, api: FinanzasApi(dio))
+              .load(role))!;
+      expect(result.isAdvisor, false);
+      expect(result.metrics.map((metric) => metric.label), [
+        'Ingresos del periodo',
+        'Por cobrar',
+        'Pendientes de validación',
+        'Contratos activos',
+        'Comisiones generadas',
+      ]);
+      expect(result.metrics[1].value, r'$386,200.25');
+      expect(result.metrics.last.value, r'$42.35');
+      expect(result.collections, isEmpty);
+    });
+  }
+
   test('reports preserve backend totals and send filters; errors propagate',
       () async {
     final dio = Dio();

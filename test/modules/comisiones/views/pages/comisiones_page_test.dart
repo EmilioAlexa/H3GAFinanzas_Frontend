@@ -16,6 +16,60 @@ import 'package:h3ga_finanzas/modules/comisiones/views/pages/comision_detalle_pa
 import 'package:h3ga_finanzas/modules/comisiones/views/pages/comisiones_page.dart';
 
 void main() {
+  for (final (states, expected) in [
+    (<String>[], r'$0.00'),
+    (['Dispersada'], r'$0.00'),
+    (['Pendiente de dispersión'], r'$100.00'),
+    (['pendiente'], r'$100.00'),
+    (['Pendiente de dispersión', 'pendiente', 'Dispersada'], r'$200.00'),
+  ]) {
+    testWidgets('advisor pending amount recognizes $states', (tester) async {
+      final client = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
+          expect(r.path, '/finanzas/comisiones');
+          h.resolve(Response(requestOptions: r, data: {
+            'data': [
+              for (final (i, state) in states.indexed)
+                {
+                  ..._commission(i),
+                  'estados_comisiones': {'nombre': state}
+                },
+              // Another destination of the same payment must not duplicate the advisor amount.
+              if (states.isNotEmpty)
+                {
+                  ..._commission(0),
+                  'id': 'other-destination',
+                  'concepto_id': 4,
+                  'conceptos_dispersion': {'nombre': 'IMSS'},
+                  'estados_comisiones': {'nombre': 'Pendiente de dispersión'}
+                },
+            ],
+            'total': states.length + (states.isEmpty ? 0 : 1),
+          }));
+        }));
+      final api = FinanzasApi(client);
+      await tester.pumpWidget(ProviderScope(
+          overrides: [
+            authControllerProvider
+                .overrideWith((ref) => _AdminAuthController(UserRole.asesor)),
+            comisionesControllerProvider.overrideWith((ref, role) =>
+                ComisionesController(ComisionesRepository(api: api), role,
+                    demoMode: false)),
+          ],
+          child: MaterialApp(
+              theme: AppTheme.light,
+              home: const Scaffold(body: ComisionesPage()))));
+      await tester.pumpAndSettle();
+      final metrics =
+          tester.widgetList<AppMetricCard>(find.byType(AppMetricCard)).toList();
+      expect(metrics.last.label, 'Por dispersar');
+      expect(metrics.last.value, expected);
+      expect(metrics.last.detail, 'Importe de mi comisión pendiente');
+      expect(metrics[1].value, '${states.length}');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
     testWidgets('filters use the entire authorized collection at $width',
         (tester) async {
@@ -221,18 +275,18 @@ void main() {
 }
 
 class _AdminAuthController extends AuthController {
-  _AdminAuthController()
+  _AdminAuthController([UserRole role = UserRole.administrador])
       : super(
           AuthRepository(Dio(), const TokenStorage(FlutterSecureStorage())),
           demoMode: true,
-          demoRole: UserRole.administrador,
+          demoRole: role,
         ) {
-    state = const AsyncData(
+    state = AsyncData(
       AuthSessionModel(
         id: 'a13-admin',
         name: 'Administración de prueba',
         email: 'admin@example.test',
-        role: UserRole.administrador,
+        role: role,
       ),
     );
   }
