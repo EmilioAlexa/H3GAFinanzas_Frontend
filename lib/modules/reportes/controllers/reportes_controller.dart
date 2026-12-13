@@ -18,13 +18,20 @@ final reportesControllerProvider =
 );
 
 class ReportesController extends StateNotifier<ReportFiltersModel> {
-  ReportesController({required this.demoMode})
-      : super(ReportFiltersModel(
-          from: demoMode
-              ? DateTime(2025, 4, 4)
-              : DateTime(DateTime.now().year, DateTime.now().month, 1),
-          to: demoMode ? DateTime(2025, 5, 23) : DateTime.now(),
-        ));
+  ReportesController({required this.demoMode, DateTime? now})
+      : super(_initialFilters(demoMode, now ?? DateTime.now()));
+
+  static ReportFiltersModel _initialFilters(bool demo, DateTime now) {
+    // Cancún uses UTC-05 throughout the periods supported by the date pickers.
+    final cancun = now.toUtc().subtract(const Duration(hours: 5));
+    return ReportFiltersModel(
+      from:
+          demo ? DateTime(2025, 4, 4) : DateTime(cancun.year, cancun.month, 1),
+      to: demo
+          ? DateTime(2025, 5, 23)
+          : DateTime(cancun.year, cancun.month, cancun.day),
+    );
+  }
 
   final bool demoMode;
 
@@ -43,14 +50,13 @@ class ReportesController extends StateNotifier<ReportFiltersModel> {
   void setPaymentMethod(String value) =>
       state = state.copyWith(paymentMethod: value, applied: false);
 
-  void apply() => state = state.copyWith(applied: true);
+  bool apply() {
+    if (state.from.isAfter(state.to)) return false;
+    state = state.copyWith(applied: true);
+    return true;
+  }
 
-  void clear() => state = ReportFiltersModel(
-        from: demoMode
-            ? DateTime(2025, 4, 4)
-            : DateTime(DateTime.now().year, DateTime.now().month, 1),
-        to: demoMode ? DateTime(2025, 5, 23) : DateTime.now(),
-      );
+  void clear() => state = _initialFilters(demoMode, DateTime.now());
 }
 
 final reportDataProvider =

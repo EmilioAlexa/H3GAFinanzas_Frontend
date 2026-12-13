@@ -98,7 +98,7 @@ abstract final class DashboardDemoFixtures {
           title: '4 pagos vencidos',
           detail: 'Saldo total de \$58,900',
           kind: DashboardTaskKind.overdue,
-          route: '/pagos',
+          route: '/pagos-programados?estado=Vencido',
         ),
         (
           title: '17 contratos por finalizar',

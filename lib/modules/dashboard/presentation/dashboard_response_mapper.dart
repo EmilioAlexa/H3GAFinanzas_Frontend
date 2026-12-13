@@ -38,7 +38,7 @@ abstract final class DashboardResponseMapper {
           detail:
               'Saldo total de ${_currency(balance['saldo_vencido_conocido'])}',
           kind: DashboardTaskKind.overdue,
-          route: '/pagos',
+          route: '/pagos-programados?estado=Vencido',
         ),
       if (ending != null && ending > 0)
         (

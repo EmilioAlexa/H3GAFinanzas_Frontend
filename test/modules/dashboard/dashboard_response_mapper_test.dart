@@ -40,6 +40,12 @@ void main() {
     expect(real.attentionItems.map((t) => t.title),
         ['8 pagos por validar', '4 pagos vencidos']);
     expect(real.attentionItems.first.route, '/validacion');
+    expect(real.attentionItems.last.route, '/pagos-programados?estado=Vencido');
+    expect(
+        demo.attentionItems
+            .firstWhere((item) => item.title.contains('pagos vencidos'))
+            .route,
+        '/pagos-programados?estado=Vencido');
     expect(real.attentionItems.last.detail, r'Saldo total de $58,900.20');
     expect(real.attentionCount, 12);
     expect(real.periodLabel, 'Semana actual · viernes a jueves');

@@ -369,62 +369,69 @@ class _ReportFilters extends ConsumerWidget {
           borderRadius: BorderRadius.circular(AppTheme.radius),
           border: Border.all(color: AppTheme.line),
         ),
-        child: Wrap(
-          spacing: AppTheme.space3,
-          runSpacing: AppTheme.space3,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          children: [
-            _fixedSelect(
-              label: 'Periodo',
-              value: filters.granularity,
-              values: const ['Semanal', 'Mensual', 'Anual'],
-              onChanged: (value) {
-                if (value != null) controller.setGranularity(value);
-              },
-            ),
-            _fixedSelect(
-              label: 'Servicio',
-              value: filters.service,
-              values: const [
-                'Todos los servicios',
-                'Modalidad 10',
-                'Modalidad 40',
-                'M40 Retroactiva',
-                'APD',
-              ],
-              onChanged: (value) {
-                if (value != null) controller.setService(value);
-              },
-            ),
-            _fixedSelect(
-              label: 'Tipo de venta',
-              value: filters.saleType,
-              values: const ['Todos los tipos', 'Cambaceo', 'Marketing'],
-              onChanged: (value) {
-                if (value != null) controller.setSaleType(value);
-              },
-            ),
-            _fixedSelect(
-              label: 'Método de pago',
-              value: filters.paymentMethod,
-              values: methods,
-              onChanged: (value) {
-                if (value != null) controller.setPaymentMethod(value);
-              },
-            ),
-            FilledButton(
-              onPressed: () {
-                controller.apply();
-                ref.read(appliedReportFiltersProvider.notifier).state =
-                    ref.read(reportesControllerProvider);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Filtros aplicados.')),
-                );
-              },
-              child: const Text('Aplicar filtros'),
-            ),
-          ],
-        ),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _appliedPeriod(context),
+          Wrap(
+            spacing: AppTheme.space3,
+            runSpacing: AppTheme.space3,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              _dateFilter(context,
+                  label: 'Desde',
+                  value: filters.from,
+                  onChanged: controller.setFrom),
+              _dateFilter(context,
+                  label: 'Hasta',
+                  value: filters.to,
+                  onChanged: controller.setTo),
+              _fixedSelect(
+                label: 'Periodo',
+                value: filters.granularity,
+                values: const ['Semanal', 'Mensual', 'Anual'],
+                onChanged: (value) {
+                  if (value != null) controller.setGranularity(value);
+                },
+              ),
+              _fixedSelect(
+                label: 'Servicio',
+                value: filters.service,
+                values: const [
+                  'Todos los servicios',
+                  'Modalidad 10',
+                  'Modalidad 40',
+                  'M40 Retroactiva',
+                  'APD',
+                ],
+                onChanged: (value) {
+                  if (value != null) controller.setService(value);
+                },
+              ),
+              _fixedSelect(
+                label: 'Tipo de venta',
+                value: filters.saleType,
+                values: const ['Todos los tipos', 'Cambaceo', 'Marketing'],
+                onChanged: (value) {
+                  if (value != null) controller.setSaleType(value);
+                },
+              ),
+              _fixedSelect(
+                label: 'Método de pago',
+                value: filters.paymentMethod,
+                values: methods,
+                onChanged: (value) {
+                  if (value != null) controller.setPaymentMethod(value);
+                },
+              ),
+              FilledButton(
+                onPressed: () {
+                  _apply(context, ref);
+                },
+                child: const Text('Aplicar filtros'),
+              ),
+            ],
+          ),
+        ]),
       );
     }
     return Container(
@@ -435,6 +442,7 @@ class _ReportFilters extends ConsumerWidget {
         border: Border.all(color: AppTheme.line),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _appliedPeriod(context),
         Wrap(
           spacing: AppTheme.space3,
           runSpacing: AppTheme.space3,
@@ -518,12 +526,7 @@ class _ReportFilters extends ConsumerWidget {
             ),
             FilledButton.icon(
               onPressed: () {
-                controller.apply();
-                ref.read(appliedReportFiltersProvider.notifier).state =
-                    ref.read(reportesControllerProvider);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Filtros aplicados.')),
-                );
+                _apply(context, ref);
               },
               icon: const Icon(Icons.tune),
               label: const Text('Aplicar filtros'),
@@ -548,6 +551,31 @@ class _ReportFilters extends ConsumerWidget {
     );
   }
 
+  Widget _appliedPeriod(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: AppTheme.space3),
+        child: Text(
+          'Período consultado · ${MoneyFormatter.formatDate(filters.from)} – ${MoneyFormatter.formatDate(filters.to)}',
+          style: Theme.of(context)
+              .textTheme
+              .bodySmall
+              ?.copyWith(color: AppTheme.muted),
+        ),
+      );
+
+  void _apply(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(reportesControllerProvider.notifier);
+    if (!controller.apply()) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('La fecha Desde debe ser anterior o igual a Hasta.'),
+      ));
+      return;
+    }
+    ref.read(appliedReportFiltersProvider.notifier).state =
+        ref.read(reportesControllerProvider);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Filtros aplicados.')));
+  }
+
   Widget _dateFilter(
     BuildContext context, {
     required String label,
@@ -558,7 +586,7 @@ class _ReportFilters extends ConsumerWidget {
         width: 190,
         child: OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size(190, 54),
+            minimumSize: const Size(190, 48),
             alignment: Alignment.centerLeft,
           ),
           onPressed: () async {

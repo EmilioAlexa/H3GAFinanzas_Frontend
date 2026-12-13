@@ -22,7 +22,9 @@ import '../../models/pago_programado_model.dart';
 import '../widgets/scheduled_payment_dialog.dart';
 
 class PagosProgramadosPage extends ConsumerStatefulWidget {
-  const PagosProgramadosPage({super.key});
+  const PagosProgramadosPage({this.initialStatus, super.key});
+
+  final String? initialStatus;
 
   @override
   ConsumerState<PagosProgramadosPage> createState() =>
@@ -37,6 +39,28 @@ class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
   String? _status;
   int _page = 1;
   static const _pageSize = 5;
+
+  @override
+  void initState() {
+    super.initState();
+    _readInitialStatus();
+  }
+
+  @override
+  void didUpdateWidget(covariant PagosProgramadosPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialStatus != widget.initialStatus) _readInitialStatus();
+  }
+
+  void _readInitialStatus() {
+    _status = const {'Pendiente', 'Cubierto', 'Vencido', 'Cancelado'}
+            .contains(widget.initialStatus)
+        ? widget.initialStatus
+        : null;
+    _upcoming = false;
+    _expanded = _status != null;
+    _page = 1;
+  }
 
   void _filter(VoidCallback change) => setState(() {
         change();
