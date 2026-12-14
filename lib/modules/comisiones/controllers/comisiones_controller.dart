@@ -51,6 +51,16 @@ class ComisionesController
     }
   }
 
+  Future<bool> refreshAfterDistribution() async {
+    try {
+      await _repository.loadReal(_role);
+      if (mounted) _refresh();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   CommissionPaymentModel? findPayment(String id) =>
       _repository.findPayment(id, _role);
 
@@ -65,26 +75,35 @@ class ComisionesController
 
   List<CommissionConceptModel> get concepts => _repository.concepts;
 
-  Future<void> saveConfigurationDemo({
+  Future<({String? paymentStatus, String? reason, bool refreshed})>
+      saveConfiguration({
     required String contractId,
     required List<CommissionLineModel> lines,
     required String actor,
+    String? paymentId,
+    String? requestId,
   }) async {
     if (!demoMode) {
-      await _repository.api!.saveConfiguration(
-          contractId,
-          lines
-              .map((l) => {
-                    'concepto_id': l.conceptId,
-                    if (l.receiverId.isNotEmpty)
-                      'receptor_dispersion_id': l.receiverId,
-                    'valor': l.percentage.toString(),
-                  })
-              .toList());
-      await load();
-      return;
+      final outcome = await _repository.api!.saveConfiguration(
+        contractId,
+        [
+          for (final line in lines)
+            {
+              'concepto_id': line.conceptId,
+              if (line.receiverId.isNotEmpty)
+                'receptor_dispersion_id': line.receiverId,
+              'valor': line.percentage.toString(),
+            },
+        ],
+        paymentId: paymentId,
+        requestId: requestId,
+      );
+      return (
+        paymentStatus: outcome['estado'] as String?,
+        reason: outcome['motivo'] as String?,
+        refreshed: await refreshAfterDistribution(),
+      );
     }
-    _ensureDemo();
     _repository.saveConfigurationDemo(
       contractId: contractId,
       lines: lines,
@@ -92,6 +111,7 @@ class ComisionesController
       actor: actor,
     );
     _refresh();
+    return (paymentStatus: null, reason: null, refreshed: true);
   }
 
   Future<void> createReceiverDemo({

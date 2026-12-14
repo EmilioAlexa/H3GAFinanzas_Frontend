@@ -18,6 +18,19 @@ String describeConfigurationEvent(
     FinancialDateFormat.instant(event['fecha_cambio']),
     if (actor.isNotEmpty) actor,
   ].join(' · ');
+  if (event['accion'] == 'reconfigurar_pago') {
+    final result =
+        apiMap(apiMap(event['configuracion_nueva'])['aplicacion_pago']);
+    final description = switch (result['estado']) {
+      'actualizado' =>
+        'Se recalculó la distribución pendiente del pago seleccionado.',
+      'sin_cambios' => 'La distribución del pago seleccionado ya coincidía.',
+      'solo_futuros' =>
+        'Se conservó el pago seleccionado. ${apiText(result['motivo'])}',
+      _ => 'Se revisó la distribución del pago seleccionado.',
+    };
+    return '$description\n$header';
+  }
   if (event['accion'] != 'actualizar') {
     return 'Evento de configuración registrado.\n$header';
   }

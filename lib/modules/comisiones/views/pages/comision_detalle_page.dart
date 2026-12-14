@@ -20,6 +20,7 @@ import '../../models/commission_line_model.dart';
 import '../../models/commission_payment_model.dart';
 import '../../models/commission_snapshot_model.dart';
 import '../../utils/commission_math.dart';
+import '../widgets/distribution_actions.dart';
 
 class ComisionDetallePage extends ConsumerWidget {
   const ComisionDetallePage({required this.paymentId, super.key});
@@ -258,7 +259,7 @@ class ComisionDetallePage extends ConsumerWidget {
     BuildContext context,
     CommissionPaymentModel payment,
   ) {
-    final mine = payment.snapshot.where((item) => item.conceptId == 1);
+    final mine = payment.snapshot.where((item) => item.concept == 'Asesor');
     final amount = mine.fold(Decimal.zero, (sum, item) => sum + item.amount);
     return _panel(
       context,
@@ -283,7 +284,8 @@ class ComisionDetallePage extends ConsumerWidget {
     BuildContext context,
     CommissionPaymentModel payment,
   ) {
-    final mine = payment.snapshot.where((item) => item.conceptId == 1).toList();
+    final mine =
+        payment.snapshot.where((item) => item.concept == 'Asesor').toList();
     return _panel(
       context,
       title: 'Mi comisión',
@@ -304,46 +306,193 @@ class ComisionDetallePage extends ConsumerWidget {
     WidgetRef ref,
     AuthSessionModel session,
     CommissionPaymentModel payment,
-  ) =>
-      _panel(
-        context,
-        title: 'Dispersión aplicada a este pago',
-        trailing: _statusBadge(
-            _isDispersed(payment) ? '100% conciliado' : 'Pendiente'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Porcentajes conservados al momento de validar el pago.',
-                style: TextStyle(color: AppTheme.muted)),
-            const SizedBox(height: AppTheme.space4),
-            for (final item in payment.snapshot)
-              _commissionRow(
-                context,
-                item,
-                showActions: item.status == 'pendiente',
-                onDisperse: () =>
-                    _confirmDispersion(context, ref, session, payment, item),
-              ),
-            if (AppEnv.demoMode)
-              _commissionRow(
-                context,
-                _companySnapshot(payment),
-                showActions: false,
-              ),
-            const Divider(height: AppTheme.space5),
-            _amountRow('Total distribuido', payment.paymentAmount),
-            if (!AppEnv.demoMode)
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  onPressed: () => _administrativeConfirmation(
-                      context, ref, session, payment),
-                  child: const Text('Confirmar toda la dispersión'),
-                ),
-              ),
+  ) {
+    final demo =
+        ref.read(comisionesControllerProvider(session.role).notifier).demoMode;
+    final scope = (session.id, payment.id);
+    final previewState =
+        demo ? null : ref.watch(distributionPreviewProvider(scope));
+    final preview = previewState?.valueOrNull;
+    return _panel(
+      context,
+      title: 'Dispersión aplicada a este pago',
+      trailing:
+          _statusBadge(_isDispersed(payment) ? '100% conciliado' : 'Pendiente'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Porcentajes conservados al momento de validar el pago.',
+              style: TextStyle(color: AppTheme.muted)),
+          const SizedBox(height: AppTheme.space4),
+          if (previewState?.isLoading == true) const LinearProgressIndicator(),
+          if (previewState?.hasError == true) ...[
+            Text(distributionError(previewState!.error!)),
+            Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                    onPressed: () =>
+                        ref.invalidate(distributionPreviewProvider(scope)),
+                    child: const Text('Volver a consultar la distribución'))),
           ],
-        ),
-      );
+          for (final item in payment.snapshot)
+            _commissionRow(
+              context,
+              item,
+              showActions: demo && item.isPendingDisbursement,
+              onDisperse: demo
+                  ? () =>
+                      _confirmDispersion(context, ref, session, payment, item)
+                  : null,
+              detail: previewState?.isLoading == false &&
+                      previewState?.hasError == false
+                  ? preview?.line(item.id)
+                  : null,
+              actions: (line) => _lineActions(context, ref, session, scope,
+                  line, preview!.maxBytes, preview.version),
+            ),
+          if (demo)
+            _commissionRow(context, _companySnapshot(payment),
+                showActions: false),
+          const Divider(height: AppTheme.space5),
+          _amountRow('Total distribuido', payment.paymentAmount),
+          if (!demo)
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                onPressed: preview == null ||
+                        previewState!.isLoading ||
+                        previewState.hasError
+                    ? null
+                    : () => _review(
+                        context,
+                        ref,
+                        session,
+                        scope,
+                        AdministrativeDistributionDialog(
+                            scope: scope,
+                            general: true,
+                            version: preview.version,
+                            lines: preview.lines
+                                .where((row) => !row.dispersed)
+                                .toList())),
+                child: const Text('Confirmar toda la dispersión'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _lineActions(
+      BuildContext context,
+      WidgetRef ref,
+      AuthSessionModel session,
+      (String, String) scope,
+      DistributionLine line,
+      int? maxBytes,
+      String? version) {
+    final transfer = line.transfer;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (!line.dispersed && line.block != null)
+        Text(line.block!, style: const TextStyle(color: AppTheme.muted)),
+      if (transfer.isNotEmpty)
+        Text('Transferencia registrada · ${apiText(transfer['referencia'])}'),
+      if (transfer['registrado_en'] != null)
+        Text(FinancialDateFormat.instant(transfer['registrado_en'])),
+      if (transfer.isEmpty && line.administrativelyConfirmed)
+        const Text('Confirmación administrativa registrada'),
+      if (line.concept == 'Asesor' &&
+          !line.dispersed &&
+          line.transferBlock != null)
+        Text(line.transferBlock!,
+            style: const TextStyle(color: AppTheme.muted)),
+      Wrap(spacing: AppTheme.space2, children: [
+        if (line.block == null)
+          TextButton(
+            onPressed: () => _review(
+                context,
+                ref,
+                session,
+                scope,
+                AdministrativeDistributionDialog(
+                    scope: scope,
+                    general: false,
+                    lines: [line],
+                    version: version)),
+            child: const Text('Confirmar dispersión individual'),
+          ),
+        if (maxBytes != null && line.offersTransfer && transfer.isEmpty)
+          TextButton(
+            onPressed: () => _review(
+                context,
+                ref,
+                session,
+                scope,
+                CommissionTransferDialog(
+                    scope: scope, line: line, maxBytes: maxBytes)),
+            child: const Text('Registrar transferencia'),
+          ),
+        if (transfer.isNotEmpty)
+          TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => CommissionProofDialog(
+                id: apiText(transfer['id']),
+                pdf: transfer['extension'] == 'pdf',
+              ),
+            ),
+            child: const Text('Ver comprobante'),
+          ),
+        if (transfer.isNotEmpty)
+          TextButton.icon(
+            onPressed: () => _downloadProof(context, ref, transfer),
+            icon: const Icon(Icons.download_outlined),
+            label: const Text('Descargar comprobante'),
+          ),
+      ]),
+    ]);
+  }
+
+  Future<void> _review(BuildContext context, WidgetRef ref,
+      AuthSessionModel session, (String, String) scope, Widget dialog) async {
+    final attempted = await showDialog<bool>(
+        context: context, barrierDismissible: false, builder: (_) => dialog);
+    if (!context.mounted) return;
+    ref.invalidate(distributionPreviewProvider(scope));
+    if (attempted != true) return;
+    final currentSession = ref.read(authControllerProvider).valueOrNull;
+    if (currentSession?.id != session.id ||
+        currentSession?.role != session.role) {
+      return;
+    }
+    final refreshed = await ref
+        .read(comisionesControllerProvider(session.role).notifier)
+        .refreshAfterDistribution();
+    if (!refreshed && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'No se pudo recargar el listado. Consulta nuevamente la distribución.')));
+    }
+  }
+
+  Future<void> _downloadProof(BuildContext context, WidgetRef ref,
+      Map<String, dynamic> transfer) async {
+    final id = apiText(transfer['id']);
+    final extension = transfer['extension'] == 'pdf' ? 'pdf' : 'jpg';
+    final platform = ref.read(commissionFilePlatformProvider);
+    try {
+      final bytes = await ref.read(finanzasApiProvider).proof(id);
+      if (context.mounted) {
+        await platform.downloadFile(
+            'comprobante-dispersion-$id.$extension', bytes);
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(distributionError(error))));
+      }
+    }
+  }
 
   Widget _configurationCard(
     BuildContext context,
@@ -366,7 +515,7 @@ class ComisionDetallePage extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Los cambios aplican a pagos futuros si el estado es "Pendiente". Empresa recibe automáticamente el remanente.',
+              'La configuración aplica a próximos pagos y puede actualizar este pago si toda su distribución sigue pendiente y disponible.',
               style: TextStyle(color: AppTheme.muted),
             ),
             const SizedBox(height: AppTheme.space3),
@@ -425,6 +574,8 @@ class ComisionDetallePage extends ConsumerWidget {
     CommissionSnapshotModel item, {
     required bool showActions,
     VoidCallback? onDisperse,
+    DistributionLine? detail,
+    Widget Function(DistributionLine)? actions,
   }) {
     final isCompany = item.conceptId == 0;
     return Padding(
@@ -479,6 +630,7 @@ class ComisionDetallePage extends ConsumerWidget {
               child: Text(item.status,
                   style: const TextStyle(color: AppTheme.muted, fontSize: 11)),
             ),
+          if (detail != null && actions != null) actions(detail),
         ],
       ),
     );
@@ -508,11 +660,6 @@ class ComisionDetallePage extends ConsumerWidget {
     CommissionPaymentModel payment,
     CommissionSnapshotModel item,
   ) async {
-    if (!AppEnv.demoMode) {
-      await _administrativeConfirmation(
-          context, ref, session, payment, item.id);
-      return;
-    }
     final comment = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
@@ -567,35 +714,6 @@ class ComisionDetallePage extends ConsumerWidget {
       }
     } finally {
       comment.dispose();
-    }
-  }
-
-  Future<void> _administrativeConfirmation(BuildContext context, WidgetRef ref,
-      AuthSessionModel session, CommissionPaymentModel payment,
-      [String? id]) async {
-    try {
-      final api = ref.read(finanzasApiProvider);
-      final preview = await api
-          .detail('/finanzas/pagos/${payment.id}/distribucion/confirmacion');
-      final rows = (preview['conceptos'] as List)
-          .map(apiMap)
-          .where(
-              (r) => id != null ? r['id'] == id : r['estado'] != 'Dispersada')
-          .toList();
-      if (!context.mounted) return;
-      await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => _AdministrativeDialog(
-              paymentId: payment.id, rows: rows, general: id == null));
-      await ref
-          .read(comisionesControllerProvider(session.role).notifier)
-          .load();
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
     }
   }
 
@@ -689,7 +807,7 @@ class ComisionDetallePage extends ConsumerWidget {
       payment.snapshot.every((item) => item.status == 'Dispersada');
 
   String _myStatus(CommissionPaymentModel payment) {
-    final mine = payment.snapshot.where((item) => item.conceptId == 1);
+    final mine = payment.snapshot.where((item) => item.concept == 'Asesor');
     if (mine.isEmpty) return 'Sin comisión asignada';
     return mine.every((item) => item.status == 'Dispersada')
         ? 'Dispersada'
@@ -748,73 +866,4 @@ class ComisionDetallePage extends ConsumerWidget {
       }
     }
   }
-}
-
-class _AdministrativeDialog extends ConsumerStatefulWidget {
-  const _AdministrativeDialog(
-      {required this.paymentId, required this.rows, required this.general});
-  final String paymentId;
-  final List<Map<String, dynamic>> rows;
-  final bool general;
-  @override
-  ConsumerState<_AdministrativeDialog> createState() =>
-      _AdministrativeDialogState();
-}
-
-class _AdministrativeDialogState extends ConsumerState<_AdministrativeDialog> {
-  bool busy = false;
-  bool done = false;
-  String? error;
-  @override
-  Widget build(BuildContext context) => AppDialog(
-        title: widget.general
-            ? 'Confirmar toda la dispersión'
-            : 'Confirmar dispersión',
-        actions: [
-          TextButton(
-              onPressed: busy ? null : () => Navigator.pop(context),
-              child: const Text('Cerrar')),
-          FilledButton(
-              onPressed: busy ||
-                      done ||
-                      widget.rows.isEmpty ||
-                      widget.rows.any((r) => r['bloqueo'] != null)
-                  ? null
-                  : () async {
-                      setState(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        await ref.read(finanzasApiProvider).dio.post<dynamic>(
-                            '/finanzas/pagos/${widget.paymentId}/distribucion/confirmar',
-                            data: {
-                              'comision_ids':
-                                  widget.rows.map((r) => r['id']).toList(),
-                              'general': widget.general
-                            });
-                        if (mounted) setState(() => done = true);
-                      } catch (e) {
-                        if (mounted) setState(() => error = e.toString());
-                      } finally {
-                        if (mounted) setState(() => busy = false);
-                      }
-                    },
-              child: const Text('Confirmar')),
-        ],
-        child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text(
-              'Confirmación administrativa interna. No ejecuta una transferencia bancaria.'),
-          if (widget.rows.isEmpty) const Text('No hay conceptos pendientes.'),
-          for (final r in widget.rows)
-            ListTile(
-                title: Text(
-                    '${r['concepto']} · ${r['receptor'] ?? 'Destino contable'}'),
-                subtitle: Text(
-                    '${r['porcentaje']}% · ${r['importe']}\n${r['bloqueo'] ?? 'Pendiente de confirmación'}')),
-          if (done) const Text('Confirmación registrada.'),
-          if (error != null) Text(error!),
-        ])),
-      );
 }

@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:decimal/decimal.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +20,7 @@ import '../../models/commission_line_model.dart';
 import '../../models/commission_payment_model.dart';
 import '../../models/dispersion_receiver_model.dart';
 import '../../utils/commission_math.dart';
+import '../widgets/distribution_actions.dart';
 
 class ComisionConfiguracionPage extends ConsumerStatefulWidget {
   const ComisionConfiguracionPage(
@@ -40,6 +44,8 @@ class _ComisionConfiguracionPageState
   String? _initializedContract;
   List<CommissionLineModel> _draft = [];
   bool _saving = false;
+  String? _requestId;
+  String? _requestDraft;
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +64,7 @@ class _ComisionConfiguracionPageState
           error: (e, _) => AppStatePanel(
               icon: Icons.cloud_off,
               title: 'No se pudo cargar',
-              message: e.toString(),
+              message: distributionError(e),
               action: TextButton(
                   onPressed: () => ref.invalidate(
                       contractualCommissionProvider(widget.contractId)),
@@ -113,18 +119,20 @@ class _ComisionConfiguracionPageState
   ) {
     final assigned = CommissionMath.sum(_draft.map((line) => line.percentage));
     final companyPercentage = Decimal.fromInt(100) - assigned;
-    final companyAmount = CommissionMath.remainderAmount(
-      payment.paymentAmount,
-      _draft.map((line) =>
-          CommissionMath.amountFor(payment.paymentAmount, line.percentage)),
-    );
+    final companyAmount = AppEnv.demoMode
+        ? CommissionMath.remainderAmount(
+            payment.paymentAmount,
+            _draft.map((line) => CommissionMath.amountFor(
+                payment.paymentAmount, line.percentage)),
+          )
+        : Decimal.zero;
     final invalid = assigned > Decimal.fromInt(100) ||
         _hasDuplicateConcepts ||
         _draft.any(
           (line) => !CommissionMath.isAllowedPercentage(line.percentage),
         ) ||
         (payment.serviceName == 'APD' &&
-            _draft.any((line) => line.conceptId == 4));
+            _draft.any((line) => line.concept == 'IMSS'));
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppTheme.space6),
@@ -136,6 +144,7 @@ class _ComisionConfiguracionPageState
                 ? 'Comisiones'
                 : 'Detalle de comisión',
             onPressed: () {
+              if (_saving) return;
               final origin = _origin(session.role);
               context.go(
                   origin == null ? '/comisiones' : '/comisiones/${origin.id}');
@@ -144,11 +153,18 @@ class _ComisionConfiguracionPageState
           AppPageHeader(
             eyebrow: 'Configuración del contrato',
             title: 'Comisiones · ${payment.contractFolio}',
-            description:
-                'Los cambios aplican a pagos futuros si el estado es "Pendiente". Empresa recibe automáticamente el remanente.',
+            description: widget.paymentId == null || AppEnv.demoMode
+                ? 'La configuración aplica a próximos pagos. Empresa recibe el remanente.'
+                : 'La configuración también se aplica a este pago si toda su distribución sigue pendiente y disponible.',
           ),
           _contractSummary(
-              context, payment, assigned, companyPercentage, companyAmount),
+            context,
+            payment,
+            assigned,
+            companyPercentage,
+            companyAmount,
+            _origin(session.role),
+          ),
           const SizedBox(height: AppTheme.space4),
           _configurationCard(context, session, payment),
           if (invalid) ...[
@@ -168,6 +184,7 @@ class _ComisionConfiguracionPageState
     Decimal assigned,
     Decimal companyPercentage,
     Decimal companyAmount,
+    CommissionPaymentModel? origin,
   ) =>
       Container(
         padding: const EdgeInsets.all(AppTheme.space5),
@@ -186,13 +203,13 @@ class _ComisionConfiguracionPageState
             _summaryMetric('Asesor', payment.advisorName),
             _summaryMetric(
                 'Pago de referencia',
-                payment.paymentFolio.isEmpty
-                    ? 'Pendiente de cálculo'
-                    : payment.paymentFolio),
+                (origin ?? payment).paymentFolio.isEmpty
+                    ? 'Sin folio de recibo'
+                    : (origin ?? payment).paymentFolio),
             _summaryMetric(
                 'Monto origen',
-                payment.paymentAmount == Decimal.zero
-                    ? 'Pendiente de cálculo'
+                origin != null
+                    ? MoneyFormatter.format(origin.paymentAmount)
                     : _money(payment.paymentAmount)),
             _summaryMetric('Asignado', '$assigned%'),
             _summaryMetric('Empresa · remanente',
@@ -240,7 +257,8 @@ class _ComisionConfiguracionPageState
                     ),
                   ),
                   FilledButton.icon(
-                    onPressed: () => _openEditor(context, payment),
+                    onPressed:
+                        _saving ? null : () => _openEditor(context, payment),
                     icon: const Icon(Icons.add),
                     label: const Text('Agregar comisión'),
                   ),
@@ -334,9 +352,10 @@ class _ComisionConfiguracionPageState
     int index,
   ) {
     final line = _draft[index];
-    final amount =
-        CommissionMath.amountFor(payment.paymentAmount, line.percentage);
-    final locked = line.payrollIncluded && line.conceptId != 4;
+    final amount = AppEnv.demoMode
+        ? CommissionMath.amountFor(payment.paymentAmount, line.percentage)
+        : Decimal.zero;
+    final locked = line.payrollIncluded && line.concept != 'IMSS';
     return Container(
       padding: const EdgeInsets.symmetric(
           horizontal: AppTheme.space5, vertical: AppTheme.space4),
@@ -382,12 +401,15 @@ class _ComisionConfiguracionPageState
                     spacing: AppTheme.space1,
                     children: [
                       TextButton(
-                        onPressed: () =>
-                            _openEditor(context, payment, index: index),
+                        onPressed: _saving
+                            ? null
+                            : () => _openEditor(context, payment, index: index),
                         child: const Text('Editar'),
                       ),
                       TextButton(
-                        onPressed: () => _removeLine(context, payment, index),
+                        onPressed: _saving
+                            ? null
+                            : () => _removeLine(context, payment, index),
                         style: TextButton.styleFrom(
                             foregroundColor: AppTheme.danger),
                         child: const Text('Quitar'),
@@ -401,10 +423,13 @@ class _ComisionConfiguracionPageState
   }
 
   Widget _companyRow(CommissionPaymentModel payment) {
-    final assignedAmounts = _draft.map((line) =>
-        CommissionMath.amountFor(payment.paymentAmount, line.percentage));
-    final amount =
-        CommissionMath.remainderAmount(payment.paymentAmount, assignedAmounts);
+    final amount = AppEnv.demoMode
+        ? CommissionMath.remainderAmount(
+            payment.paymentAmount,
+            _draft.map((line) => CommissionMath.amountFor(
+                payment.paymentAmount, line.percentage)),
+          )
+        : Decimal.zero;
     final percentage = Decimal.fromInt(100) -
         CommissionMath.sum(_draft.map((line) => line.percentage));
     return Container(
@@ -475,7 +500,7 @@ class _ComisionConfiguracionPageState
         : _hasDuplicateConcepts
             ? 'Cada destino solo puede existir una vez por contrato.'
             : payment.serviceName == 'APD' &&
-                    _draft.any((line) => line.conceptId == 4)
+                    _draft.any((line) => line.concept == 'IMSS')
                 ? 'IMSS solo aplica a Modalidad 10, Modalidad 40 y M40 Retroactiva.'
                 : 'Usa porcentajes en incrementos de 0.5.';
     return Container(
@@ -567,8 +592,11 @@ class _ComisionConfiguracionPageState
     required CommissionPaymentModel payment,
     bool destructive = false,
   }) async {
-    final dispersed = payment.snapshot.isNotEmpty &&
-        payment.snapshot.every((item) => item.status == 'Dispersada');
+    final role = ref.read(authControllerProvider).valueOrNull?.role;
+    final selected = role == null ? null : _origin(role);
+    final dispersed = (selected ?? payment)
+        .snapshot
+        .any((item) => item.status == 'Dispersada');
     return await showDialog<bool>(
           context: context,
           builder: (context) => AppDialog(
@@ -596,7 +624,7 @@ class _ComisionConfiguracionPageState
                     padding: const EdgeInsets.all(AppTheme.space3),
                     color: AppTheme.warningBackground,
                     child: const Text(
-                      'Este pago ya fue dispersado; el cambio solo afectará pagos futuros del contrato.',
+                      'Este pago ya tiene comisiones dispersadas. La configuración se guardará para próximos pagos.',
                       style: TextStyle(color: AppTheme.warning),
                     ),
                   ),
@@ -664,30 +692,64 @@ class _ComisionConfiguracionPageState
 
   Future<void> _save(
       AuthSessionModel session, CommissionPaymentModel payment) async {
-    if (!_canSave(payment)) return;
+    if (_saving || !_canSave(payment)) return;
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    final lines = List<CommissionLineModel>.unmodifiable(_draft);
+    final selectedId = widget.paymentId;
+    final attempt = jsonEncode([
+      selectedId,
+      for (final line in lines)
+        [line.conceptId, line.receiverId, line.percentage.toString()],
+    ]);
+    if (attempt != _requestDraft) {
+      _requestDraft = attempt;
+      _requestId = selectedId == null ? null : newCommissionRequestId();
+    }
     setState(() => _saving = true);
     try {
-      await ref
+      final result = await ref
           .read(comisionesControllerProvider(session.role).notifier)
-          .saveConfigurationDemo(
+          .saveConfiguration(
             contractId: payment.contractId,
-            lines: List.unmodifiable(_draft),
+            lines: lines,
             actor: session.name,
+            paymentId: selectedId,
+            requestId: _requestId,
           );
-      if (mounted) {
-        ref.invalidate(contractualCommissionProvider(widget.contractId));
-        setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (!mounted) return;
+      _requestId = null;
+      _requestDraft = null;
+      ref.invalidate(contractualCommissionProvider(widget.contractId));
+      if (selectedId != null) {
+        ref.invalidate(distributionPreviewProvider((session.id, selectedId)));
+      }
+      final message = switch (result.paymentStatus) {
+        'actualizado' =>
+          'Configuración guardada y distribución del pago actualizada.',
+        'sin_cambios' =>
+          'Configuración guardada. La distribución del pago ya coincidía.',
+        'solo_futuros' =>
+          'Configuración guardada para próximos pagos. ${result.reason ?? 'El pago seleccionado se conservó.'}',
+        _ => 'Configuración guardada para próximos pagos.',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(
-              'Configuración actualizada para el contrato ${payment.contractFolio} · aplica a pagos futuros'),
-        ));
-      }
+        result.refreshed ? message : '$message No se pudo recargar el detalle.',
+      )));
     } catch (error) {
-      if (mounted) {
-        setState(() => _saving = false);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+      if (!mounted) return;
+      final status = error is DioException ? error.response?.statusCode : null;
+      final uncertain =
+          error is DioException && (status == null || status >= 500);
+      final detail = distributionError(error);
+      final response = status == null ? detail : 'HTTP $status · $detail';
+      final message = uncertain && selectedId != null
+          ? '$response\nNo se pudo verificar el guardado. Puedes consultar el detalle o reintentar el mismo cambio.'
+          : response;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -698,8 +760,8 @@ class _ComisionConfiguracionPageState
     final assigned = CommissionMath.sum(_draft.map((line) => line.percentage));
     return !_hasDuplicateConcepts &&
         assigned <= Decimal.fromInt(100) &&
-        !(_draft.any(
-            (line) => line.conceptId == 4 && payment.serviceName == 'APD')) &&
+        !(_draft.any((line) =>
+            line.concept == 'IMSS' && payment.serviceName == 'APD')) &&
         _draft.every(
             (line) => CommissionMath.isAllowedPercentage(line.percentage));
   }
@@ -841,22 +903,36 @@ class _CommissionEditorPanelState extends State<_CommissionEditorPanel> {
                     const Text('Receptor',
                         style: TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: AppTheme.space2),
-                    DropdownButtonFormField<String>(
-                      initialValue: _receiverId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Receptor'),
-                      items: _receivers
-                          .map((item) => DropdownMenuItem(
+                    if (concept.name == 'IMSS')
+                      const Text('Sin receptor individual')
+                    else
+                      DropdownButtonFormField<String>(
+                        key: ValueKey(concept.id),
+                        initialValue: _receiverIsAvailable ? _receiverId : null,
+                        isExpanded: true,
+                        decoration:
+                            const InputDecoration(labelText: 'Receptor'),
+                        items: [
+                          if (_receiverOptional)
+                            const DropdownMenuItem(
+                                value: '',
+                                child: Text('Sin receptor individual')),
+                          for (final item in _receivers)
+                            DropdownMenuItem(
                                 value: item.id,
                                 child: Text(item.role == null
                                     ? item.name
-                                    : '${item.name} · ${item.role}'),
-                              ))
-                          .toList(),
-                      onChanged: _locked
-                          ? null
-                          : (value) => setState(() => _receiverId = value),
-                    ),
+                                    : '${item.name} · ${item.role}')),
+                        ],
+                        onChanged: _locked
+                            ? null
+                            : (value) => setState(() => _receiverId = value),
+                      ),
+                    if (concept.name != 'IMSS' &&
+                        !_receiverIsAvailable &&
+                        (_receiverId?.isNotEmpty ?? false))
+                      const Text(
+                          'El receptor guardado ya no está disponible. Revisa la selección.'),
                     const SizedBox(height: AppTheme.space3),
                     TextField(
                       controller: _percentage,
@@ -998,7 +1074,10 @@ class _CommissionEditorPanelState extends State<_CommissionEditorPanel> {
     setState(() {
       _conceptId = conceptId;
       _editingIndex = existingIndex < 0 ? widget.initialIndex : existingIndex;
-      _receiverId = existing?.receiverId ?? _receivers.firstOrNull?.id;
+      _receiverId = existing?.receiverId ??
+          (_receiverOptional || _concept?.name == 'IMSS'
+              ? ''
+              : _receivers.firstOrNull?.id);
       _percentage.text = existing?.percentage.toString() ?? '';
       _error = null;
     });
@@ -1012,21 +1091,29 @@ class _CommissionEditorPanelState extends State<_CommissionEditorPanel> {
       ? const []
       : widget.receiversByConcept[_conceptId!] ?? const [];
 
+  bool get _receiverOptional =>
+      const {'Director', 'Gerente', 'Bróker'}.contains(_concept?.name);
+
+  bool get _receiverIsAvailable =>
+      (_receiverOptional && _receiverId == '') ||
+      _receivers.any((item) => item.id == _receiverId);
+
   bool get _locked {
     final index = _editingIndex;
     return index != null &&
         index < widget.currentLines.length &&
         widget.currentLines[index].payrollIncluded &&
-        widget.currentLines[index].conceptId != 4;
+        widget.currentLines[index].concept != 'IMSS';
   }
 
   CommissionLineModel? get _candidate {
     final concept = _concept;
-    final receiver =
-        _receivers.where((item) => item.id == _receiverId).firstOrNull;
+    final receiver = concept?.name == 'IMSS'
+        ? null
+        : _receivers.where((item) => item.id == _receiverId).firstOrNull;
     final percentage = Decimal.tryParse(_percentage.text.trim());
     if (concept == null ||
-        receiver == null && concept.name != 'IMSS' ||
+        (concept.name != 'IMSS' && !_receiverIsAvailable) ||
         percentage == null) {
       return null;
     }
