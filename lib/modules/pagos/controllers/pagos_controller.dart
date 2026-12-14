@@ -81,7 +81,7 @@ class PagosController extends StateNotifier<AsyncValue<PagosState?>> {
 
   Future<PagoModel> createApi(Map<String, dynamic> payload) async {
     final payment = await _repository.create(payload);
-    if (mounted) await load();
+    if (mounted) unawaited(load());
     return payment;
   }
 

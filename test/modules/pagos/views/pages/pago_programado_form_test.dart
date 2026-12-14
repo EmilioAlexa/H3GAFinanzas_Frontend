@@ -23,6 +23,21 @@ import 'package:intl/date_symbol_data_local.dart';
 void main() {
   setUpAll(() => initializeDateFormatting('es_MX'));
 
+  testWidgets('only Active contracts can be selected for a new obligation',
+      (tester) async {
+    final api = _Api();
+    await _mount(tester, api);
+    await _tap(
+        tester,
+        find.byWidgetPredicate((widget) =>
+            widget is InputDecorator &&
+            widget.decoration.labelText == 'Contrato *'));
+    expect(find.text('FOLIO-M40 · Cliente de prueba'), findsOneWidget);
+    expect(find.textContaining('FOLIO-CERRADO'), findsNothing);
+    expect(api.posts, isEmpty);
+    expect(tester.takeException(), isNull);
+  }, skip: AppEnv.demoMode);
+
   for (final code in ['APD', 'M10', 'M40', 'M40R']) {
     testWidgets(
         'suggests an unused number while preserving partial and historical obligations for $code',
@@ -297,7 +312,7 @@ Future<void> _mount(WidgetTester tester, _Api api,
     pagosRepositoryProvider.overrideWithValue(PagosRepository(dio: api.dio)),
     pagoOptionsProvider.overrideWith((ref, role) async => (
           contracts: [
-            for (final code in ['APD', 'M10', 'M40', 'M40R'])
+            for (final code in ['APD', 'M10', 'M40', 'M40R', 'CERRADO'])
               ContratoModel.fromJson({
                 'id': code,
                 'cliente_id': 'c',
@@ -307,6 +322,9 @@ Future<void> _mount(WidgetTester tester, _Api api,
                 'fecha_contrato': '2026-01-01',
                 'creado_en': '2026-01-01',
                 'estado_contrato_id': 1,
+                'estados_contratos': {
+                  'nombre': code == 'CERRADO' ? 'Finalizado' : 'Activo'
+                },
                 'clientes': {'nombre': 'Cliente de prueba'},
                 'servicios': {'nombre': 'Servicio $code', 'codigo_folio': code},
               })

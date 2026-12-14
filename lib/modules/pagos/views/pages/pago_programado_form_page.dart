@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
-import '../../../../core/network/api_error_model.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/utils/numeric_input.dart';
 import '../../../../core/widgets/app_notice.dart';
@@ -16,6 +15,7 @@ import '../../../contratos/contratos.dart';
 import '../../controllers/pago_options_controller.dart';
 import '../../controllers/pagos_controller.dart';
 import '../../models/pago_programado_model.dart';
+import '../../models/payment_api_error.dart';
 
 class PagoProgramadoFormPage extends ConsumerStatefulWidget {
   const PagoProgramadoFormPage({super.key});
@@ -71,7 +71,10 @@ class _PagoProgramadoFormPageState
                 session.role != UserRole.asesor ||
                 item.assignedToCurrentAdvisor)
             .toList()
-        : options?.contracts ?? <ContratoModel>[];
+        : options?.contracts
+                .where((contract) => contract.estadoNombre == 'Activo')
+                .toList() ??
+            <ContratoModel>[];
     final selectedContract =
         contracts.where((e) => e.id == _contractId).firstOrNull;
     final isApd = selectedContract?.codigoServicio == 'APD' ||
@@ -266,11 +269,12 @@ class _PagoProgramadoFormPageState
         if (!AppEnv.demoMode) ...[
           if (optionsState?.isLoading == true) const Text('Cargando opciones…'),
           if (optionsState?.hasError == true)
-            Text(ApiErrorModel.fromObject(optionsState!.error!).message),
+            Text(paymentApiMessage(optionsState!.error!)),
           if (options?.chargeError != null)
             const Text(
                 'No se pudieron consultar los tipos de cobro. Puedes reintentar la carga.'),
-          if (contracts.isEmpty) const Text('Sin contratos disponibles.'),
+          if (contracts.isEmpty)
+            const Text('Sin contratos activos disponibles.'),
           if (optionsState?.hasError == true || options?.chargeError != null)
             Align(
               alignment: Alignment.centerLeft,
@@ -479,7 +483,9 @@ class _PagoProgramadoFormPageState
           content: Text('Indica la fecha esperada de la penalización.')));
       return;
     }
-    final contract = contracts.firstWhere((item) => item.id == _contractId);
+    final contract =
+        contracts.where((item) => item.id == _contractId).firstOrNull;
+    if (contract == null) return;
     final raw = _amount.text.trim();
     final amount = raw.isEmpty ? null : Decimal.parse(raw);
     if (!AppEnv.demoMode) {
@@ -510,8 +516,8 @@ class _PagoProgramadoFormPageState
         if (mounted) context.go('/pagos-programados');
       } catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(ApiErrorModel.fromObject(error).message)));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(paymentApiMessage(error))));
         }
       } finally {
         if (mounted) setState(() => _saving = false);

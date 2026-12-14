@@ -1,9 +1,15 @@
+import 'dart:collection';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
+import 'package:h3ga_finanzas/core/platform/selected_file.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
 import 'package:h3ga_finanzas/modules/contratos/models/contrato_model.dart';
@@ -12,6 +18,7 @@ import 'package:h3ga_finanzas/modules/pagos/controllers/pagos_controller.dart';
 import 'package:h3ga_finanzas/modules/pagos/models/pago_model.dart';
 import 'package:h3ga_finanzas/modules/pagos/repositories/pagos_repository.dart';
 import 'package:h3ga_finanzas/modules/pagos/views/pages/pago_form_page.dart';
+import 'package:h3ga_finanzas/modules/pagos/views/widgets/payment_evidence_widgets.dart';
 import 'package:h3ga_finanzas/modules/validacion/views/pages/validacion_detalle_page.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
@@ -80,7 +87,7 @@ Future<void> main() async {
         find.widgetWithText(FilledButton, 'Registrar y enviar a revisión');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     expect(tester.takeException(), isNull);
-  });
+  }, skip: AppEnv.demoMode);
   testWidgets('financiero no puede enviar a autorización sin evidencia vigente',
       (tester) async {
     await tester.pumpWidget(page(const ValidacionDetallePage(paymentId: _id),
@@ -107,6 +114,152 @@ Future<void> main() async {
     expect(find.text('Pago no editable'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
+    testWidgets(
+        'reintenta el alta incierta y solo el archivo pendiente a $width',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 1000);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final sends = <Map<String, dynamic>>[];
+      final uploads = <(String, String?)>[];
+      final files = Queue.of([
+        for (final name in ['primero.pdf', 'segundo.pdf'])
+          SelectedFile(
+              name: name, bytes: Uint8List.fromList('%PDF-1'.codeUnits)),
+      ]);
+      final dio = Dio();
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+        if (request.method == 'POST' && request.path == '/finanzas/pagos') {
+          final draft = Map<String, dynamic>.from(request.data as Map);
+          sends.add(draft);
+          if (sends.length == 1) {
+            handler.reject(DioException(
+                requestOptions: request,
+                type: DioExceptionType.receiveTimeout));
+            return;
+          }
+          handler.resolve(Response(requestOptions: request, data: {
+            'id': draft['solicitud_id'],
+            'contrato_id': _id,
+            'monto': '100',
+          }));
+          return;
+        }
+        if (request.method == 'POST' && request.path.endsWith('/evidencias')) {
+          final form = request.data as FormData;
+          uploads.add((request.path, form.files.single.value.filename));
+          if (uploads.length == 2) {
+            handler.reject(DioException(
+                requestOptions: request,
+                type: DioExceptionType.badResponse,
+                response: Response(
+                    requestOptions: request,
+                    statusCode: 500,
+                    data: {
+                      'message': 'Almacenamiento temporalmente indisponible'
+                    })));
+            return;
+          }
+          handler.resolve(Response(
+              requestOptions: request,
+              data: {'id': 'evidencia-${uploads.length}'}));
+          return;
+        }
+        handler.resolve(Response(requestOptions: request, data: {
+          'data': <Object>[],
+          'pagination': {'page': 1, 'total': 0, 'totalPages': 0},
+        }));
+      }));
+      final router = GoRouter(routes: [
+        GoRoute(
+            path: '/',
+            builder: (_, __) => const Scaffold(body: PagoFormPage())),
+        GoRoute(
+            path: '/pagos/:id',
+            builder: (_, state) =>
+                Scaffold(body: Text('Pago ${state.pathParameters['id']}'))),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(ProviderScope(
+          overrides: [
+            authControllerProvider
+                .overrideWith((ref) => _Auth(UserRole.administrador)),
+            pagosRepositoryProvider
+                .overrideWithValue(PagosRepository(dio: dio)),
+            paymentEvidencePickerProvider
+                .overrideWithValue(() async => files.removeFirst()),
+            pagoOptionsProvider.overrideWith((ref, role) async => (
+                  contracts: [
+                    ContratoModel.fromJson({
+                      'id': _id,
+                      'cliente_id': _id,
+                      'asesor_id': _id,
+                      'servicio_id': 1,
+                      'folio': 'FOLIO M40',
+                      'fecha_contrato': '2026-12-01',
+                      'creado_en': '2026-12-01',
+                      'estado_contrato_id': 109,
+                      'estados_contratos': {'nombre': 'Finalizado'},
+                      'clientes': {'nombre': 'Cliente Test'},
+                      'servicios': {'nombre': 'M40', 'codigo_folio': 'M40'},
+                    }),
+                  ],
+                  methods: [(id: 1, name: 'Transferencia')],
+                  chargeTypes: <PagoOption>[],
+                  receivers: <PaymentReceiver>[],
+                  receiverMessage: null,
+                  methodError: null,
+                  chargeError: null,
+                )),
+          ],
+          child:
+              MaterialApp.router(routerConfig: router, theme: AppTheme.light)));
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      Finder label(String name) => find.byWidgetPredicate((widget) =>
+          widget is InputDecorator && widget.decoration.labelText == name);
+      await tap(label('Cliente'));
+      await tap(find.text('Cliente Test').last);
+      await tap(label('Contrato'));
+      await tap(find.text('FOLIO M40 · M40').last);
+      await tap(label('Método de pago'));
+      await tap(find.text('Transferencia').last);
+      final amount = find.byWidgetPredicate((widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Monto');
+      await tester.ensureVisible(amount);
+      await tester.enterText(amount, '100');
+      await tester.pumpAndSettle();
+      await tap(find.text('Seleccionar archivos'));
+      await tap(find.text('Seleccionar archivos'));
+      await tap(find.text('Registrar y enviar a revisión'));
+      expect(uploads, isEmpty);
+      expect(find.textContaining('aún no confirmó'), findsOneWidget);
+      await tap(find.text('Verificar y reintentar registro'));
+      expect(sends, hasLength(2));
+      expect(sends[1], sends[0]);
+      expect(find.text('El pago se guardó. Completa la evidencia pendiente.'),
+          findsOneWidget);
+      expect(find.text('primero.pdf'), findsNothing);
+      expect(find.text('segundo.pdf'), findsOneWidget);
+      final id = sends.first['solicitud_id'];
+      await tap(find.text('Reintentar evidencia'));
+      expect(sends, hasLength(2));
+      expect(uploads.map((upload) => upload.$1).toSet(),
+          {'/finanzas/pagos/$id/evidencias'});
+      expect(uploads.map((upload) => upload.$2),
+          ['primero.pdf', 'segundo.pdf', 'segundo.pdf']);
+      expect(find.text('Pago $id'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, skip: AppEnv.demoMode);
+  }
 }
 
 class _Auth extends AuthController {

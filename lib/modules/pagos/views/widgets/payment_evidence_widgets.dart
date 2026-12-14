@@ -5,11 +5,18 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../../core/demo/demo_evidence_assets.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/platform/file_platform_factory.dart';
+import '../../../../core/platform/selected_file.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../controllers/pagos_controller.dart';
 import '../../models/evidencia_pago_model.dart';
+import '../../models/payment_api_error.dart';
 import '../../models/payment_evidence_validation.dart';
+
+final paymentEvidencePickerProvider =
+    Provider<Future<SelectedFile?> Function()>((ref) {
+  return () => createFilePlatform().chooseFile();
+});
 
 class PaymentEvidenceUploadButton extends ConsumerStatefulWidget {
   const PaymentEvidenceUploadButton({required this.paymentId, super.key});
@@ -33,11 +40,12 @@ class _PaymentEvidenceUploadButtonState
     if (_uploading) return;
     setState(() => _uploading = true);
     try {
-      final file = await createFilePlatform().chooseFile();
+      final file = await ref.read(paymentEvidencePickerProvider)();
       if (file == null || !mounted) return;
       final validation = validatePaymentEvidence(file);
       if (validation != null) throw StateError(validation);
-      final session = ref.read(authControllerProvider).valueOrNull!;
+      final session = ref.read(authControllerProvider).valueOrNull;
+      if (session == null) throw StateError('Tu sesión expiró.');
       await ref.read(pagosRepositoryProvider).upload(widget.paymentId, file);
       if (!mounted) return;
       ref.invalidate(pagoDetailProvider(widget.paymentId));
@@ -47,7 +55,7 @@ class _PaymentEvidenceUploadButtonState
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(error is StateError
                 ? error.message.toString()
-                : ApiErrorModel.fromObject(error).message)));
+                : paymentApiMessage(error))));
       }
     } finally {
       if (mounted) setState(() => _uploading = false);
