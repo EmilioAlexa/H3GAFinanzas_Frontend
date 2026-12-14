@@ -206,6 +206,23 @@ Future<void> main() async {
                       'clientes': {'nombre': 'Cliente Test'},
                       'servicios': {'nombre': 'M40', 'codigo_folio': 'M40'},
                     }),
+                    for (final paused in [false, true])
+                      ContratoModel.fromJson({
+                        'id': paused ? 'paused-contract' : 'other-contract',
+                        'cliente_id': paused ? 'paused-client' : 'other-client',
+                        'asesor_id': _id,
+                        'servicio_id': 1,
+                        'folio': paused ? 'PAUSADO' : 'FOLIO M10',
+                        'fecha_contrato': '2026-12-01',
+                        'creado_en': '2026-12-01',
+                        'estado_contrato_id': 108,
+                        'estados_contratos': {'nombre': 'Activo'},
+                        'clientes': {
+                          'nombre': paused ? 'Cliente pausado' : 'José Julián',
+                          'pausado': paused,
+                        },
+                        'servicios': {'nombre': 'M10', 'codigo_folio': 'M10'},
+                      }),
                   ],
                   methods: [(id: 1, name: 'Transferencia')],
                   chargeTypes: <PagoOption>[],
@@ -227,9 +244,24 @@ Future<void> main() async {
       Finder label(String name) => find.byWidgetPredicate((widget) =>
           widget is InputDecorator && widget.decoration.labelText == name);
       await tap(label('Cliente'));
+      expect(find.text('Cliente pausado'), findsNothing);
+      final search = find.byWidgetPredicate((widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Buscar');
+      await tester.enterText(search, '  teST  ');
+      await tester.pumpAndSettle();
       await tap(find.text('Cliente Test').last);
       await tap(label('Contrato'));
       await tap(find.text('FOLIO M40 · M40').last);
+      if (width == 1366) {
+        await tap(label('Cliente'));
+        await tester.enterText(search, 'jose julian');
+        await tester.pumpAndSettle();
+        await tap(find.text('José Julián').last);
+        expect(find.text('Se asigna con el contrato'), findsOneWidget);
+        expect(find.text('FOLIO M40 · M40'), findsNothing);
+        await tap(label('Contrato'));
+        await tap(find.text('FOLIO M10 · M10').last);
+      }
       await tap(label('Método de pago'));
       await tap(find.text('Transferencia').last);
       final amount = find.byWidgetPredicate((widget) =>
@@ -245,6 +277,8 @@ Future<void> main() async {
       await tap(find.text('Verificar y reintentar registro'));
       expect(sends, hasLength(2));
       expect(sends[1], sends[0]);
+      expect(
+          sends.first['contrato_id'], width == 1366 ? 'other-contract' : _id);
       expect(find.text('El pago se guardó. Completa la evidencia pendiente.'),
           findsOneWidget);
       expect(find.text('primero.pdf'), findsNothing);

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
+import 'package:h3ga_finanzas/core/widgets/app_searchable_select.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
 import 'package:h3ga_finanzas/modules/contratos/contratos.dart';
 import 'package:h3ga_finanzas/modules/contratos/controllers/contrato_options_controller.dart';
@@ -223,7 +224,7 @@ Future<void> main() async {
     expect(folio.readOnly, !AppEnv.demoMode);
     expect(
         find.byWidgetPredicate((widget) =>
-            widget is DropdownButtonFormField<String> &&
+            widget is AppSearchableSelect &&
             widget.decoration.labelText == 'Cliente'),
         findsOneWidget);
     expect(

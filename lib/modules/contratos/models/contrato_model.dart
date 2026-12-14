@@ -31,6 +31,7 @@ class ContratoModel {
     this.tipoVentaNombre,
     this.esquemaPago,
     this.codigoServicio,
+    this.clientePausado = false,
     this.porFinalizar = false,
     this.documentsReady = false,
     this.documentos = const [],
@@ -98,6 +99,7 @@ class ContratoModel {
         _ => null,
       },
       clienteNombre: name(json['clientes']),
+      clientePausado: (json['clientes'] as Map?)?['pausado'] == true,
       servicioNombre: name(json['servicios']),
       asesorNombre: name(json['usuarios']),
       estadoNombre: name(json['estados_contratos']),
@@ -131,6 +133,7 @@ class ContratoModel {
   final List<SelectedFile> documentos;
   final DateTime creadoEn;
   final String clienteNombre;
+  final bool clientePausado;
   final String servicioNombre;
   final String asesorNombre;
   final String estadoNombre;

@@ -38,6 +38,39 @@ void main() {
     expect(tester.takeException(), isNull);
   }, skip: AppEnv.demoMode);
 
+  testWidgets('busca por folio y apellido e ignora una numeración anterior',
+      (tester) async {
+    final oldNumbers = Completer<List<int>>();
+    final newNumbers = Completer<List<int>>();
+    final api = _Api()
+      ..numberReplies['M40'] = oldNumbers.future
+      ..numberReplies['M40R'] = newNumbers.future;
+    await _mount(tester, api);
+    final contract = find.byWidgetPredicate((widget) =>
+        widget is InputDecorator &&
+        widget.decoration.labelText == 'Contrato *');
+    await _tap(tester, contract);
+    await _enter(tester, 'Buscar', '  FOLIO-M40 ');
+    expect(find.text('FOLIO-M10 · Cliente de prueba'), findsNothing);
+    await _tap(tester, find.text('FOLIO-M40 · Cliente de prueba'));
+    await _tap(tester, contract);
+    await _enter(tester, 'Buscar', '  mEDINA   perez ');
+    await _tap(tester, find.text('FOLIO-M40R · Fernando Medina Pérez'));
+    newNumbers.complete([1]);
+    await tester.pumpAndSettle();
+    oldNumbers.complete([1, 2, 3]);
+    await tester.pumpAndSettle();
+    expect(
+        tester.widget<TextField>(_field('Número de pago *')).controller!.text,
+        '2');
+    await _date(tester, 'Fecha de vencimiento *');
+    await _tap(tester, find.text('Guardar programación'));
+    expect(api.payload?['contrato_id'], 'M40R');
+    expect(api.payload?['numero_pago'], 2);
+    expect(api.posts, hasLength(1));
+    expect(tester.takeException(), isNull);
+  }, skip: AppEnv.demoMode);
+
   for (final code in ['APD', 'M10', 'M40', 'M40R']) {
     testWidgets(
         'suggests an unused number while preserving partial and historical obligations for $code',
@@ -256,7 +289,24 @@ class _Api {
             data: {'id': 'new', ...payload!}));
         return;
       }
-      if (registered && request.queryParameters.containsKey('contrato_id')) {
+      final requested = request.queryParameters['contrato_id'];
+      final numbers = numberReplies[requested];
+      if (numbers != null) {
+        handler.resolve(Response(requestOptions: request, data: {
+          'data': [
+            for (final number in await numbers)
+              {
+                'id': '$requested-$number',
+                'contrato_id': requested,
+                'numero_pago': number,
+                'estado_operativo': {'nombre': 'Pendiente'},
+              },
+          ],
+          'pagination': {'totalPages': 1},
+        }));
+        return;
+      }
+      if (registered && requested != null) {
         handler.resolve(Response(requestOptions: request, data: {
           'data': [
             for (final (index, state)
@@ -286,6 +336,7 @@ class _Api {
   }
   final dio = Dio();
   final posts = <String>[];
+  final numberReplies = <String, Future<List<int>>>{};
   bool registered = false;
   Completer<void>? release;
   Map<String, dynamic>? payload;
@@ -325,7 +376,11 @@ Future<void> _mount(WidgetTester tester, _Api api,
                 'estados_contratos': {
                   'nombre': code == 'CERRADO' ? 'Finalizado' : 'Activo'
                 },
-                'clientes': {'nombre': 'Cliente de prueba'},
+                'clientes': {
+                  'nombre': api.numberReplies.isNotEmpty && code == 'M40R'
+                      ? 'Fernando Medina Pérez'
+                      : 'Cliente de prueba',
+                },
                 'servicios': {'nombre': 'Servicio $code', 'codigo_folio': code},
               })
           ],

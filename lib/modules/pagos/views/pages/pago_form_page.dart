@@ -12,6 +12,7 @@ import '../../../../core/platform/selected_file.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_page_header.dart';
+import '../../../../core/widgets/app_searchable_select.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../../contratos/fixtures/contratos_demo_fixtures.dart';
@@ -139,13 +140,18 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                     ? paymentApiMessage(options!.methodError!)
                     : 'No hay métodos de pago activos.')
                 : null;
-    final contracts = AppEnv.demoMode
+    final availableContracts = AppEnv.demoMode
         ? ContratosDemoFixtures.contracts
             .where((item) =>
                 session.role != UserRole.asesor ||
                 item.assignedToCurrentAdvisor)
             .toList()
         : options?.contracts ?? <ContratoModel>[];
+    final contracts = widget.paymentId != null
+        ? availableContracts
+        : availableContracts
+            .where((contract) => !contract.clientePausado)
+            .toList();
     final detailState = widget.paymentId == null || AppEnv.demoMode
         ? null
         : ref.watch(pagoDetailProvider(widget.paymentId!));
@@ -225,7 +231,12 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                       child: ExcludeFocus(
                         excluding: _detailsLocked,
                         child: _relationSection(
-                            clients, matchingContracts, matchingSchedules),
+                          clients,
+                          matchingContracts,
+                          matchingSchedules,
+                          optionsState: optionsState,
+                          role: session.role,
+                        ),
                       ),
                     ),
                     const SizedBox(height: AppTheme.space4),
@@ -276,8 +287,10 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
   Widget _relationSection(
     Map<String, String> clients,
     List<ContratoModel> matchingContracts,
-    List<PagoProgramadoModel> matchingSchedules,
-  ) =>
+    List<PagoProgramadoModel> matchingSchedules, {
+    required AsyncValue<PagoOptions>? optionsState,
+    required UserRole role,
+  }) =>
       _sectionCard(
         number: '1',
         title: 'Relación del pago',
@@ -287,24 +300,41 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             _fieldGrid(
               columns: 2,
               children: [
-                _dropdown<String>(
-                  label: 'Cliente',
-                  value: clients.containsKey(_clientId) ? _clientId : null,
-                  items: clients.entries
-                      .map((entry) => DropdownMenuItem(
-                            value: entry.key,
-                            child: Text(entry.value,
-                                overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (value) => setState(() {
-                    _clientId = value;
-                    _contractId = null;
-                    _scheduleId = null;
-                  }),
-                  validator: (value) =>
-                      value == null ? 'Selecciona un cliente.' : null,
-                ),
+                if (widget.paymentId == null)
+                  AppSearchableSelect(
+                    decoration: const InputDecoration(labelText: 'Cliente'),
+                    value: _clientId,
+                    options: [
+                      for (final entry in clients.entries)
+                        (id: entry.key, label: entry.value),
+                    ],
+                    loading: optionsState?.isLoading == true,
+                    errorMessage: optionsState?.hasError == true
+                        ? paymentApiMessage(optionsState!.error!)
+                        : null,
+                    onRetry: optionsState == null
+                        ? null
+                        : () => ref.invalidate(pagoOptionsProvider(role)),
+                    onChanged: _detailsLocked ? null : _selectClient,
+                    validator: (value) =>
+                        value == null ? 'Selecciona un cliente.' : null,
+                  )
+                else
+                  _dropdown<String>(
+                    label: 'Cliente',
+                    value: _clientId,
+                    items: [
+                      for (final entry in clients.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value,
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: _selectClient,
+                    validator: (value) =>
+                        value == null ? 'Selecciona un cliente.' : null,
+                  ),
                 _dropdown<String>(
                   label: 'Contrato',
                   value: matchingContracts.any((item) => item.id == _contractId)
@@ -845,6 +875,15 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
           ],
         ),
       );
+
+  void _selectClient(String? id) {
+    if (id == _clientId) return;
+    setState(() {
+      _clientId = id;
+      _contractId = null;
+      _scheduleId = null;
+    });
+  }
 
   ContratoModel? _findContract(List<ContratoModel> contracts) {
     for (final contract in contracts) {

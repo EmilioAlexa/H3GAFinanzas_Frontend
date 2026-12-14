@@ -14,6 +14,7 @@ import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/utils/numeric_input.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_page_header.dart';
+import '../../../../core/widgets/app_searchable_select.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../controllers/contrato_options_controller.dart';
@@ -170,9 +171,10 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
           );
         }
 
-        if (!AppEnv.demoMode && widget.contratoId == null) {
-          final options = ref.watch(contratoOptionsProvider(session.role));
-
+        final options = !AppEnv.demoMode && widget.contratoId == null
+            ? ref.watch(contratoOptionsProvider(session.role))
+            : null;
+        if (options != null) {
           final data = options.valueOrNull;
 
           if (data != null) {
@@ -264,7 +266,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
 
             if (existing != null) _initializeEdit(existing);
 
-            return _form(context, session, existing);
+            return _form(context, session, existing, options);
           },
         );
       },
@@ -296,6 +298,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
     BuildContext context,
     AuthSessionModel session,
     ContratoModel? existing,
+    AsyncValue<ContractOptions>? options,
   ) {
     final editing = existing != null;
 
@@ -362,7 +365,11 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
                           ),
                         ]
                       : [
-                          _clientServiceSection(session, isAdvisor: isAdvisor),
+                          _clientServiceSection(
+                            session,
+                            isAdvisor: isAdvisor,
+                            options: options,
+                          ),
                           const SizedBox(height: AppTheme.space4),
                           _generalDataSection(selectedDate),
                           const SizedBox(height: AppTheme.space4),
@@ -411,6 +418,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
   Widget _clientServiceSection(
     AuthSessionModel session, {
     required bool isAdvisor,
+    required AsyncValue<ContractOptions>? options,
   }) =>
       _sectionCard(
         number: '1',
@@ -421,11 +429,26 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
           columns: 3,
           fields: [
             _ContractGridItem(
-              _dropdown<String>(
-                label: 'Cliente',
+              AppSearchableSelect(
+                decoration: const InputDecoration(labelText: 'Cliente'),
                 value: _selectedClientId,
-                values: _clients.map((item) => (item.id, item.name)).toList(),
-                onChanged: (value) => setState(() => _selectedClientId = value),
+                options: [
+                  for (final client in _clients)
+                    (id: client.id, label: client.name),
+                ],
+                loading: options?.isLoading == true,
+                errorMessage: options?.hasError == true
+                    ? ApiErrorModel.fromObject(options!.error!).message
+                    : null,
+                onRetry: options == null
+                    ? null
+                    : () =>
+                        ref.invalidate(contratoOptionsProvider(session.role)),
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() => _selectedClientId = value),
+                validator: (value) =>
+                    value == null ? 'Selecciona Cliente.' : null,
               ),
             ),
             _ContractGridItem(

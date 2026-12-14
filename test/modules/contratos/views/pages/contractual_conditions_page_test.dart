@@ -9,6 +9,7 @@ import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/network/api_client.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
+import 'package:h3ga_finanzas/core/widgets/app_searchable_select.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
 import 'package:h3ga_finanzas/modules/contratos/contratos.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -72,6 +73,33 @@ Future<void> main() async {
     await tester.pumpAndSettle();
     expect(find.text(_Api.activeMessage), findsOneWidget);
     expect(find.text('Destino del contrato'), findsNothing);
+  }, skip: AppEnv.demoMode);
+
+  testWidgets('busca la segunda página, omite pausados y envía su UUID',
+      (tester) async {
+    final api = _Api()..pagedClients = true;
+    await _mountForm(tester, api, 'M10', UserRole.asesor);
+    await _select(tester, 'Tipo de servicio', 'M10');
+    final client = find.byType(AppSearchableSelect);
+    await tester.ensureVisible(client);
+    await tester.tap(client);
+    await tester.pumpAndSettle();
+    final search = _textField('Buscar');
+    await tester.enterText(search, 'pausado');
+    await tester.pumpAndSettle();
+    expect(find.text('No se encontraron resultados'), findsOneWidget);
+    await tester.enterText(search, '  MORALES   PEREZ ');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lucía Morales Pérez'));
+    await tester.pumpAndSettle();
+    await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 15));
+    final save = find.widgetWithText(FilledButton, 'Crear contrato');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(api.payload?['cliente_id'], 'client-page-2');
+    expect(api.clientRequests, 2);
+    expect(tester.takeException(), isNull);
   }, skip: AppEnv.demoMode);
 
   for (final (before, after) in [
@@ -324,7 +352,8 @@ Future<void> _select(WidgetTester tester, String label, String text) async {
   final finder = find.byWidgetPredicate((w) =>
       (w is DropdownButtonFormField<String> &&
           w.decoration.labelText == label) ||
-      (w is DropdownButtonFormField<int> && w.decoration.labelText == label));
+      (w is DropdownButtonFormField<int> && w.decoration.labelText == label) ||
+      (w is AppSearchableSelect && w.decoration.labelText == label));
   await tester.ensureVisible(finder);
   await tester.tap(finder);
   await tester.pumpAndSettle();
@@ -429,11 +458,22 @@ class _Api {
         }));
       } else if (request.path == '/clientes') {
         clientRequests++;
+        final secondPage = request.queryParameters['page'] == 2;
         handler.resolve(Response(requestOptions: request, data: {
           'data': [
-            {'id': 'client', 'nombre': 'Cliente prueba'}
+            if (!secondPage) {'id': 'client', 'nombre': 'Cliente prueba'},
+            if (pagedClients && !secondPage)
+              {'id': 'paused', 'nombre': 'Cliente pausado', 'pausado': true},
+            if (secondPage)
+              {
+                'id': 'client-page-2',
+                'nombre': 'Lucía',
+                'apellido_paterno': 'Morales',
+                'apellido_materno': 'Pérez',
+                'pausado': false,
+              },
           ],
-          'pagination': {'totalPages': 1},
+          'pagination': {'totalPages': pagedClients ? 2 : 1},
         }));
       } else if (request.method == 'POST') {
         if (activeConflict) {
@@ -473,6 +513,7 @@ class _Api {
   bool catalogError = false;
   bool allServices = false;
   int clientRequests = 0;
+  bool pagedClients = false;
   bool historical = false;
   Map<String, dynamic> _contract(Map<String, dynamic> data) => {
         'id': 'created',

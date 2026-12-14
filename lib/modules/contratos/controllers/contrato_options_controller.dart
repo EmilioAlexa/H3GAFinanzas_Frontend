@@ -52,8 +52,10 @@ final contratoOptionsProvider = FutureProvider.autoDispose
     }
   }
   return (
-    clients:
-        clients.map((e) => (id: e['id'] as String, name: name(e))).toList(),
+    clients: clients
+        .where((e) => e['pausado'] != true)
+        .map((e) => (id: e['id'] as String, name: name(e)))
+        .toList(),
     advisors: advisors,
     services: services,
     saleTypes: saleTypes,

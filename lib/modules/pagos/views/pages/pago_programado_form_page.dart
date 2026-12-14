@@ -9,6 +9,7 @@ import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/utils/numeric_input.dart';
 import '../../../../core/widgets/app_notice.dart';
 import '../../../../core/widgets/app_page_header.dart';
+import '../../../../core/widgets/app_searchable_select.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../../contratos/contratos.dart';
@@ -100,34 +101,42 @@ class _PagoProgramadoFormPageState
                 'Programa un cobro esperado. Los abonos se registran en Pagos recibidos.'),
         const SizedBox(height: AppTheme.space4),
         _section(context, 'Datos del cobro', [
-          DropdownButtonFormField<String>(
-              initialValue: selectedContract?.id,
-              key: ValueKey('contrato-${selectedContract?.id}'),
-              isExpanded: true,
+          AppSearchableSelect(
+              value: selectedContract?.id,
               decoration: const InputDecoration(labelText: 'Contrato *'),
-              items: contracts
-                  .map((c) => DropdownMenuItem(
-                      value: c.id,
-                      child: Text('${c.folio} · ${c.clienteNombre}',
-                          overflow: TextOverflow.ellipsis)))
-                  .toList(),
-              onChanged: (value) {
-                setState(() {
-                  _contractId = value;
-                  final changed =
-                      contracts.where((c) => c.id == value).firstOrNull;
-                  if (changed?.codigoServicio != 'APD' &&
-                      (options?.chargeTypes.any((type) =>
-                              type.id == _chargeTypeId && _isPenalty(type)) ??
-                          false)) {
-                    _chargeTypeId = null;
-                    _penaltyReason.clear();
-                  }
-                  _classification = null;
-                  _beneficiaryAmount.clear();
-                });
-                _loadExistingNumbers(value, session.role, newContract: true);
-              },
+              options: [
+                for (final c in contracts)
+                  (id: c.id, label: '${c.folio} · ${c.clienteNombre}'),
+              ],
+              loading: optionsState?.isLoading == true,
+              errorMessage: optionsState?.hasError == true
+                  ? paymentApiMessage(optionsState!.error!)
+                  : null,
+              onRetry: optionsState == null
+                  ? null
+                  : () => ref.invalidate(pagoOptionsProvider(session.role)),
+              onChanged: _saving
+                  ? null
+                  : (value) {
+                      if (value == _contractId) return;
+                      setState(() {
+                        _contractId = value;
+                        final changed =
+                            contracts.where((c) => c.id == value).firstOrNull;
+                        if (changed?.codigoServicio != 'APD' &&
+                            (options?.chargeTypes.any((type) =>
+                                    type.id == _chargeTypeId &&
+                                    _isPenalty(type)) ??
+                                false)) {
+                          _chargeTypeId = null;
+                          _penaltyReason.clear();
+                        }
+                        _classification = null;
+                        _beneficiaryAmount.clear();
+                      });
+                      _loadExistingNumbers(value, session.role,
+                          newContract: true);
+                    },
               validator: (value) =>
                   selectedContract == null ? 'Selecciona un contrato.' : null),
           if (selectedContract != null)
