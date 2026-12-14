@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/config/env.dart';
 import '../../../core/network/finanzas_api.dart';
 import '../../auth/auth.dart';
+import '../../clientes/models/cliente_model.dart';
 import '../models/comisiones_state_model.dart';
 import '../models/commission_concept_model.dart';
 import '../models/commission_line_model.dart';
@@ -59,8 +60,8 @@ class ComisionesController
   List<DispersionReceiverModel> activeReceiversFor(int conceptId) =>
       _repository.activeReceiversFor(conceptId);
 
-  List<DispersionReceiverModel> get eligibleAdvisorUsers =>
-      _repository.eligibleAdvisorUsers;
+  Future<List<ClienteAsesor>> loadEligibleAdvisorUsers() async =>
+      demoMode ? const [] : _repository.loadEligibleAdvisorUsers(_role);
 
   List<CommissionConceptModel> get concepts => _repository.concepts;
 
@@ -126,6 +127,33 @@ class ComisionesController
     _ensureDemo();
     _repository.deactivateReceiverDemo(receiverId, _role);
     _refresh();
+  }
+
+  Future<void> editReceiver(String id, String name) async {
+    await _repository.editReceiver(id, name, _role, demoMode: demoMode);
+    if (demoMode) {
+      _refresh();
+    } else {
+      await load();
+    }
+  }
+
+  Future<void> reactivateReceiver(String id) async {
+    await _repository.reactivateReceiver(id, _role, demoMode: demoMode);
+    if (demoMode) {
+      _refresh();
+    } else {
+      await load();
+    }
+  }
+
+  Future<void> deleteReceiver(String id) async {
+    await _repository.deleteReceiver(id, _role, demoMode: demoMode);
+    if (demoMode) {
+      _refresh();
+    } else {
+      await load();
+    }
   }
 
   CommissionSnapshotModel disperseDemo({
