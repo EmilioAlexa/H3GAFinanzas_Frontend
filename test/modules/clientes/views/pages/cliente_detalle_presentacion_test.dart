@@ -56,7 +56,7 @@ void main() {
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
-      });
+      }, tags: 'api-mode');
     }
   }
 
@@ -75,7 +75,7 @@ void main() {
               matching: find.text('Sin servicio contratado')),
           findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, tags: 'api-mode');
   }
 
   for (final (services, expected) in [
@@ -91,7 +91,7 @@ void main() {
           find.descendant(of: _financialPanel(), matching: find.text(expected)),
           findsOneWidget);
       expect(tester.takeException(), isNull);
-    });
+    }, tags: 'api-mode');
   }
 
   testWidgets('pending contracts do not imply an absent service',
@@ -104,7 +104,7 @@ void main() {
         findsOneWidget);
     expect(find.text('Sin servicio contratado'), findsNothing);
     expect(tester.takeException(), isNull);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'different service identifiers do not imply one principal service',
@@ -116,7 +116,7 @@ void main() {
             of: _financialPanel(), matching: find.text('No determinado')),
         findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
+  }, tags: 'api-mode');
 }
 
 Finder _financialPanel() => find

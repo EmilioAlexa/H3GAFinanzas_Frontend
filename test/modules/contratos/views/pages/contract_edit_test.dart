@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
@@ -27,7 +26,7 @@ Future<void> main() async {
       expect(api.stateRequests, isEmpty);
       expect(api.notesRequests, isEmpty);
       expect(tester.takeException(), isNull);
-    }, skip: !AppEnv.demoMode);
+    }, tags: 'demo-mode');
   }
   testWidgets(
       'changing state with empty original notes does not patch observations',
@@ -41,7 +40,7 @@ Future<void> main() async {
     expect(api.state, 'Finalizado');
     expect(api.notesRequests, isEmpty);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   for (final modal in [false, true]) {
     for (final role in UserRole.values) {
       testWidgets(
@@ -59,7 +58,7 @@ Future<void> main() async {
         expect(api.stateRequests, isEmpty);
         if (role == UserRole.asesor) expect(api.availabilityReads, 0);
         expect(tester.takeException(), isNull);
-      }, skip: AppEnv.demoMode);
+      }, tags: 'api-mode');
     }
     for (final role in [
       UserRole.administrador,
@@ -102,7 +101,7 @@ Future<void> main() async {
           expect(api.events, 1);
           expect(find.text(target), findsWidgets);
           expect(tester.takeException(), isNull);
-        }, skip: AppEnv.demoMode);
+        }, tags: 'api-mode');
       }
     }
     testWidgets('modal=$modal absent audit disables state only',
@@ -117,7 +116,7 @@ Future<void> main() async {
       expect(api.notesRequests, hasLength(1));
       expect(api.stateRequests, isEmpty);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
     for (final state in [
       'Finalizado',
       'Cancelado',
@@ -136,7 +135,7 @@ Future<void> main() async {
         expect(api.stateRequests, isEmpty);
         expect(api.availabilityReads, 0);
         expect(tester.takeException(), isNull);
-      }, skip: AppEnv.demoMode);
+      }, tags: 'api-mode');
     }
     testWidgets(
         'modal=$modal shows dependency rejection without changing observations or state',
@@ -153,7 +152,7 @@ Future<void> main() async {
       expect(api.notesRequests, isEmpty);
       expect(api.events, 0);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   testWidgets('lost state response retries with the same request identity',
       (tester) async {
@@ -173,7 +172,7 @@ Future<void> main() async {
         (api.stateRequests[1].data as Map)['solicitud_id']);
     expect(api.events, 1);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'notes failure after a state change is explicit and retry updates notes only',
       (tester) async {
@@ -195,7 +194,7 @@ Future<void> main() async {
     expect(api.stateRequests, hasLength(1));
     expect(api.notesRequests, hasLength(2));
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   for (final modal in [false, true]) {
     for (final role in [
       UserRole.administrador,
@@ -231,7 +230,7 @@ Future<void> main() async {
         expect(api.stateRequests, isEmpty);
         expect(api.values['monto_mensual'], '250.50');
         expect(tester.takeException(), isNull);
-      }, skip: AppEnv.demoMode);
+      }, tags: 'api-mode');
     }
     testWidgets(
         'blocked initial conditions keep real values and notes editable modal=$modal',
@@ -251,7 +250,7 @@ Future<void> main() async {
       expect(api.notesRequests, hasLength(1));
       expect(api.correctionRequests, isEmpty);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
     testWidgets('rejected correction restores persisted amount modal=$modal',
         (tester) async {
       final api = _Api()
@@ -275,7 +274,7 @@ Future<void> main() async {
       expect(api.values['monto_mensual'], '100.00');
       expect(api.notesRequests, isEmpty);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   for (final code in ['APD', 'M10', 'M40', 'M40R']) {
     testWidgets('initial fields belong to actual modality $code',
@@ -294,7 +293,7 @@ Future<void> main() async {
       expect(find.byKey(const Key('correction-sale')),
           code == 'APD' ? findsOneWidget : findsNothing);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   testWidgets('advisor keeps notes without requesting financial availability',
       (tester) async {
@@ -306,7 +305,7 @@ Future<void> main() async {
     await _save(tester, false);
     expect(api.notesRequests, hasLength(1));
     expect(api.correctionRequests, isEmpty);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('indefinite period derives dates without sending null',
       (tester) async {
     final api = _Api()..corrections = true;
@@ -325,7 +324,7 @@ Future<void> main() async {
     expect(payload.containsKey('fecha_termino_estimada'), false);
     expect(payload.values, isNot(contains(null)));
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
       for (final modal in [false, true]) {
@@ -350,7 +349,7 @@ Future<void> main() async {
           } finally {
             debugDefaultTargetPlatformOverride = null;
           }
-        }, skip: AppEnv.demoMode);
+        }, tags: 'api-mode');
       }
     }
   }
@@ -370,7 +369,7 @@ Future<void> main() async {
           } finally {
             debugDefaultTargetPlatformOverride = null;
           }
-        }, skip: AppEnv.demoMode);
+        }, tags: 'api-mode');
       }
     }
   }

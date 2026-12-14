@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
@@ -17,7 +16,8 @@ import 'package:h3ga_finanzas/modules/cortes/views/pages/corte_detalle_page.dart
 import 'package:intl/date_symbol_data_local.dart';
 
 void main() {
-  testWidgets('demo retains its sample distributions and summary', (tester) async {
+  testWidgets('demo retains its sample distributions and summary',
+      (tester) async {
     await initializeDateFormatting('es_MX');
     _viewport(tester, 1366);
     await tester.pumpWidget(_app(() => _cut()));
@@ -25,7 +25,7 @@ void main() {
     expect(find.textContaining('Ejemplos de snapshots'), findsOneWidget);
     expect(find.textContaining('486,300'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: !AppEnv.demoMode);
+  }, tags: 'demo-mode');
 
   for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
     testWidgets(
@@ -39,14 +39,15 @@ void main() {
       expect(find.textContaining('Ejemplos de snapshots'), findsNothing);
       expect(find.text('Empresa'), findsOneWidget);
       expect(find.textContaining('Transferencia registrada'), findsOneWidget);
-      expect(find.textContaining('Sin registro de transferencia'), findsOneWidget);
+      expect(
+          find.textContaining('Sin registro de transferencia'), findsOneWidget);
       expect(find.text('Persona de prueba'), findsOneWidget);
       expect(find.text('1 pago · 100.00%'), findsNWidgets(2));
       expect(find.text('Cierre del corte'), findsOneWidget);
       expect(find.textContaining('14/11/2026 · 04:59 h'), findsWidgets);
       expect(find.text('Cerrar corte'), findsNothing);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   testWidgets('cancelled empty cut has its void panels and no sample amounts',
@@ -63,7 +64,7 @@ void main() {
     expect(find.textContaining('486,300'), findsNothing);
     expect(find.text('Cancelar corte'), findsNothing);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('network error retries the same cut', (tester) async {
     var calls = 0;
@@ -77,7 +78,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, 2);
     expect(find.text('Cancelado'), findsOneWidget);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 }
 
 void _viewport(WidgetTester tester, double width) {

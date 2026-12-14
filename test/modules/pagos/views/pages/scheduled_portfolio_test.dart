@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/network/api_client.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
@@ -125,7 +124,7 @@ void main() {
       await tap(find.text('Cubierto').last);
       expect(find.text('Mostrando 1–2 de 2 obligaciones'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   for (final spec in [
     ('Pendiente', 0, UserRole.administrador, true),
@@ -139,7 +138,7 @@ void main() {
       final payment = PagoProgramadoModel.fromJson({
         ...schedules.first,
         'estado_operativo': {'nombre': spec.$1},
-        'pagos': List.filled(spec.$2, const <String,Object>{})
+        'pagos': List.filled(spec.$2, const <String, Object>{})
       });
       await mount(
           tester,
@@ -164,7 +163,7 @@ void main() {
         expect(find.textContaining('tiene pagos vinculados'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   for (final (i, code) in codes.indexed) {
     testWidgets('service metrics for $code cover all authorized pages',
@@ -179,6 +178,6 @@ void main() {
           .map((w) => w.value);
       expect(metrics, ['1', code == 'M40R' ? '2' : r'$40.50', '2']);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 }

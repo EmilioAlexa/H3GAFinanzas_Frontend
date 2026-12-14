@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/platform/selected_file.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
@@ -87,7 +86,7 @@ Future<void> main() async {
         find.widgetWithText(FilledButton, 'Registrar y enviar a revisión');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('financiero no puede enviar a autorización sin evidencia vigente',
       (tester) async {
     await tester.pumpWidget(page(const ValidacionDetallePage(paymentId: _id),
@@ -292,7 +291,7 @@ Future<void> main() async {
           ['primero.pdf', 'segundo.pdf', 'segundo.pdf']);
       expect(find.text('Pago $id'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 }
 

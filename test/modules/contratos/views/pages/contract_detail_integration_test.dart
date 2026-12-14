@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
@@ -100,7 +99,7 @@ void main() {
           } finally {
             debugDefaultTargetPlatformOverride = null;
           }
-        }, skip: AppEnv.demoMode);
+        }, tags: 'api-mode');
       }
     }
   }
@@ -133,7 +132,7 @@ void main() {
       expect(find.textContaining('Cancún'), findsWidgets);
       expect(tester.takeException(), isNull);
       expect(api.requests.every((r) => r.method == 'GET'), true);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   testWidgets(
       'monthly calendar displays only actual periods and missing balance',
@@ -149,7 +148,7 @@ void main() {
     expect(find.text('Sin confirmar'), findsOneWidget);
     expect(find.text('Cubierto'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('related payment action opens its existing detail route',
       (tester) async {
@@ -162,7 +161,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Destino pago'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('scheduled navigation uses the existing unfiltered route',
       (tester) async {
     await _mount(tester, _Api('M10'));
@@ -171,7 +170,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Destino programaciones'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('empty reads stay empty and do not fabricate values',
       (tester) async {
     final api = _Api('APD')..empty = true;
@@ -187,7 +186,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sin pagos registrados'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('errors are distinct from empty and retries do not write',
       (tester) async {
     final api = _Api('M10')..fail = true;
@@ -201,7 +200,7 @@ void main() {
     expect(find.text('Cobros programados'), findsOneWidget);
     expect(api.requests.every((r) => r.method == 'GET'), true);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 }
 
 Future<void> _mount(WidgetTester tester, _Api api,

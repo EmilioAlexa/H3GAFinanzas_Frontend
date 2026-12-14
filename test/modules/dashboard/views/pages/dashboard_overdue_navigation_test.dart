@@ -32,7 +32,7 @@ void main() {
     await _tap(tester, find.text('Todos los estados').last);
     expect(find.text('Mostrando 1–3 de 3 obligaciones'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: !AppEnv.demoMode);
+  }, tags: 'demo-mode');
 
   for (final role in [
     UserRole.administrador,
@@ -66,7 +66,7 @@ void main() {
       await _tap(tester, find.text('Todos los estados').last);
       expect(find.text('Mostrando 1–5 de 5 obligaciones'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
@@ -83,7 +83,7 @@ void main() {
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
-      }, skip: AppEnv.demoMode);
+      }, tags: 'api-mode');
     }
   }
 
@@ -121,7 +121,7 @@ void main() {
               'Mostrando 1–${overdue.clamp(0, 5)} de $overdue obligaciones'),
           findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 }
 

@@ -35,7 +35,7 @@ void main() {
       }
       expect(api.settings, hasLength(1));
       expect(api.listReads, 1);
-    });
+    }, tags: 'api-mode');
   }
 
   for (final withPayment in [true, false]) {
@@ -51,7 +51,7 @@ void main() {
       expect(find.textContaining('Configuración guardada'), findsNothing);
       expect(api.settings.single.containsKey('pago_id'), withPayment);
       expect(api.listReads, 1);
-    });
+    }, tags: 'api-mode');
   }
 
   testWidgets(
@@ -75,7 +75,7 @@ void main() {
         {'concepto_id': 52, 'valor': '5'});
     expect(find.text('Configuración guardada para próximos pagos.'),
         findsOneWidget);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'old HTTP 200 preview displays Empresa with null receiver and no upload capability',
@@ -89,7 +89,7 @@ void main() {
     expect(find.text('Registrar transferencia'), findsNothing);
     expect(find.text('Confirmar dispersión individual'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'malformed preview produces a retryable message and keeps the persisted rows',
@@ -105,7 +105,7 @@ void main() {
     await _tap(tester, find.text('Volver a consultar la distribución'));
     expect(find.text('Confirmar dispersión individual'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'selected payment is sent once and detail refreshes official distribution',
@@ -137,7 +137,7 @@ void main() {
     expect(find.text(r'$770.00'), findsOneWidget);
     expect(find.text('Confirmar dispersión individual'), findsNWidgets(3));
     expect(tester.takeException(), isNull);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'timeout retries the same configuration key; blocked payment remains unchanged',
@@ -160,7 +160,7 @@ void main() {
     await _tap(tester, find.text('Detalle de comisión'));
     expect(find.text('100%'), findsWidgets);
     expect(find.text(r'$2,380.00'), findsNothing);
-  });
+  }, tags: 'api-mode');
 
   for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
     testWidgets('detail and three reviews at $width px use the real preview',
@@ -186,7 +186,7 @@ void main() {
       expect(api.posts, isEmpty);
       expect(api.uploads, isEmpty);
       expect(tester.takeException(), isNull);
-    });
+    }, tags: 'api-mode');
   }
 
   testWidgets('advisor never reads preview or sees administrative operations',
@@ -197,7 +197,7 @@ void main() {
     expect(find.text('Confirmar dispersión individual'), findsNothing);
     expect(find.text('Registrar transferencia'), findsNothing);
     expect(api.previewReads, 0);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'individual double tap and lost response reconcile exact audit key',
@@ -225,7 +225,7 @@ void main() {
     await _tap(tester, find.text('Cerrar'));
     expect(api.listReads, 2);
     expect(find.text('Confirmación administrativa registrada'), findsOneWidget);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'administrative retry reuses the request id after closing the dialog',
@@ -244,7 +244,7 @@ void main() {
     expect(api.posts[0], api.posts[1]);
     expect(
         find.text('Confirmación administrativa registrada.'), findsOneWidget);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'general uses the full required selection; refresh error is separate',
@@ -262,7 +262,7 @@ void main() {
     await _tap(tester, find.text('Cerrar'));
     expect(
         find.textContaining('No se pudo recargar el listado'), findsOneWidget);
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'transfer reopens with original reference, file and key; downloads via API',
@@ -301,7 +301,7 @@ void main() {
     expect(files.downloaded, 'comprobante-dispersion-receipt.pdf');
     expect(files.bytes, [37, 80, 68, 70]);
     expect(tester.takeException(), isNull);
-  });
+  }, tags: 'api-mode');
 
   for (final status in [400, 401, 403, 404, 409, 500]) {
     testWidgets('administrative HTTP $status leaves a recoverable dialog',
@@ -318,7 +318,7 @@ void main() {
         expect(find.text('Consultar resultado'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
-    });
+    }, tags: 'api-mode');
   }
 
   testWidgets(
@@ -334,7 +334,7 @@ void main() {
     api.pending!.complete();
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-  });
+  }, tags: 'api-mode');
 }
 
 extension on List<MapEntry<String, String>> {

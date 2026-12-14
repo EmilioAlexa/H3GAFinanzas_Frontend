@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/network/api_client.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
@@ -57,7 +56,7 @@ Future<void> main() async {
       expect(api.payload!.containsKey('fecha_fin'), false);
       expect(find.text('Destino del contrato'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   testWidgets('shows the active contract conflict and preserves the form',
@@ -73,7 +72,7 @@ Future<void> main() async {
     await tester.pumpAndSettle();
     expect(find.text(_Api.activeMessage), findsOneWidget);
     expect(find.text('Destino del contrato'), findsNothing);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('busca la segunda página, omite pausados y envía su UUID',
       (tester) async {
@@ -100,7 +99,7 @@ Future<void> main() async {
     expect(api.payload?['cliente_id'], 'client-page-2');
     expect(api.clientRequests, 2);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   for (final (before, after) in [
     ('M40', 'APD'),
@@ -173,7 +172,7 @@ Future<void> main() async {
       expect(api.clientRequests, 1);
       expect(find.text('Destino del contrato'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
@@ -201,7 +200,7 @@ Future<void> main() async {
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
-      }, skip: AppEnv.demoMode);
+      }, tags: 'api-mode');
     }
   }
 
@@ -238,7 +237,7 @@ Future<void> main() async {
     expect(api.payload!.containsKey('monto_mensual'), false);
     expect(find.text('Destino del contrato'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets(
       'M40 recalculates minimum while retaining a valid manual extension',
@@ -268,7 +267,7 @@ Future<void> main() async {
     expect(api.payload!['plazo_indefinido'], true);
     expect(api.payload!['fecha_termino_estimada'], '2029-01-30');
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('catalog failure uses a transient error and blocks saving',
       (tester) async {
@@ -281,7 +280,7 @@ Future<void> main() async {
     expect(find.text('Actualizar catálogos'), findsNothing);
     expect(api.payload, isNull);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   for (final code in ['APD', 'M40R']) {
     testWidgets('$code keeps contractual term fields non applicable',
@@ -297,7 +296,7 @@ Future<void> main() async {
       expect(find.text('Monto mensual'), findsNothing);
       expect(find.text('Monto total pactado (MXN)'), findsNothing);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   for (final width in [390.0, 1366.0]) {
@@ -317,7 +316,7 @@ Future<void> main() async {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   testWidgets('historical detail never substitutes a price and APD has no term',
       (tester) async {
@@ -342,7 +341,7 @@ Future<void> main() async {
         findsNothing);
     expect(find.text('14/01/2028'), findsNothing);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 }
 
 Finder _textField(String label) => find.byWidgetPredicate(

@@ -4,7 +4,6 @@ import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/core/network/finanzas_api.dart';
 import 'package:h3ga_finanzas/modules/cortes/controllers/cortes_controller.dart';
 import 'package:h3ga_finanzas/modules/cortes/repositories/cortes_repository.dart';
@@ -137,7 +136,7 @@ void main() {
     expect(detail.id, preparation.id);
     expect(requests,
         ['/finanzas/cortes/real-cut', '/finanzas/cortes/real-cut/historial']);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   test(
       'one initial list GET, overlapping refreshes coalesced; mutations reuse POST result',

@@ -92,6 +92,6 @@ Future<void> main() async {
           w.decoration.labelText == 'Tipo de venta');
       expect(sale, code == 'APD' ? findsOneWidget : findsNothing);
       expect(tester.takeException(), isNull);
-    });
+    }, tags: 'api-mode');
   }
 }

@@ -47,7 +47,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Correo o contraseña incorrectos.'), findsOneWidget);
     expect(find.textContaining('sesión expiró'), findsNothing);
-  });
+  }, tags: 'api-mode');
 
   testWidgets('shows login fields and action', (tester) async {
     await tester.pumpWidget(

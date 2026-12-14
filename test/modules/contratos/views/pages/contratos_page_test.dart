@@ -116,7 +116,7 @@ Future<void> main() async {
     expect(find.text('FOLIO-6'), findsOneWidget);
     expect(find.text('FOLIO-7'), findsNothing);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('service catalog displays the four demo service categories',
       (tester) async {

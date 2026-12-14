@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
@@ -36,7 +35,7 @@ void main() {
     expect(find.textContaining('FOLIO-CERRADO'), findsNothing);
     expect(api.posts, isEmpty);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('busca por folio y apellido e ignora una numeración anterior',
       (tester) async {
@@ -69,7 +68,7 @@ void main() {
     expect(api.payload?['numero_pago'], 2);
     expect(api.posts, hasLength(1));
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   for (final code in ['APD', 'M10', 'M40', 'M40R']) {
     testWidgets(
@@ -88,7 +87,7 @@ void main() {
       expect(find.textContaining('Este número ya está registrado'),
           findsOneWidget);
       expect(api.posts, isEmpty);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
@@ -122,7 +121,7 @@ void main() {
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
-      }, skip: AppEnv.demoMode);
+      }, tags: 'api-mode');
     }
   }
 
@@ -164,7 +163,7 @@ void main() {
     for (final key in ['fecha_esperada', 'fecha_vencimiento', 'periodo']) {
       expect(api.payload![key], matches(r'^\d{4}-\d{2}-\d{2}$'));
     }
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets(
       'switching from APD clears incompatible fields and leaves unknown amount omitted',
@@ -190,7 +189,7 @@ void main() {
     ]) {
       expect(api.payload!.containsKey(k), false);
     }
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('one request is sent while saving and actions are disabled',
       (tester) async {
@@ -212,7 +211,7 @@ void main() {
     api.release!.complete();
     await tester.pumpAndSettle();
     expect(find.text('Destino programaciones'), findsOneWidget);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('Cancel returns to the list without creating an obligation',
       (tester) async {
@@ -221,7 +220,7 @@ void main() {
     await _tap(tester, find.widgetWithText(OutlinedButton, 'Cancelar'));
     expect(find.text('Destino programaciones'), findsOneWidget);
     expect(api.posts, isEmpty);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   test('upcoming uses due date, Cancun and verified operational state', () {
     final now = DateTime.utc(2026, 12, 11, 3);
@@ -244,7 +243,7 @@ void main() {
     for (final state in [null, 'Cubierto', 'Cancelado', 'Vencido']) {
       expect(venceEnProximos30Dias(row(state, '2026-12-11'), now), false);
     }
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 }
 
 Finder _field(String label) => find.byWidgetPredicate(

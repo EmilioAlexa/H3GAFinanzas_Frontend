@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
@@ -71,7 +70,7 @@ Future<void> main() async {
       expect(api.reads, 1);
       expect(find.text('No registrado'), findsWidgets);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   for (final role in [
     UserRole.administrador,
@@ -116,7 +115,7 @@ Future<void> main() async {
       expect(api.events, 1);
       expect(find.text('Seguimiento guardado.'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   testWidgets(
       'advisor consults historical provider without administrative controls',
@@ -137,7 +136,7 @@ Future<void> main() async {
     expect(find.byKey(const Key('followup-porcentaje_cobro')), findsNothing);
     expect(api.providerReads, 0);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'optional provider can be assigned and an inactive historical provider stays visible',
       (tester) async {
@@ -173,7 +172,7 @@ Future<void> main() async {
     await _save(tester);
     expect((api.patches.single.data as Map)['proveedor_id'], 10);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'provider catalog creates and deactivates without deleting historical records',
       (tester) async {
@@ -207,7 +206,7 @@ Future<void> main() async {
     expect(api.providerPatches.single.data,
         {'version': 'a' * 64, 'activo': false});
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('M10 captures agreed inscription without an automatic collection',
       (tester) async {
     final api = _Api('M10');
@@ -227,7 +226,7 @@ Future<void> main() async {
     expect(api.values['fecha_tramite_pago'], isNull);
     expect(api.requests.where((r) => r.path.contains('pagos-programados')),
         isEmpty);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   for (final role in [
     UserRole.administrador,
@@ -272,7 +271,7 @@ Future<void> main() async {
       expect(api.reads, 1);
       expect(api.events, 1);
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
   testWidgets(
       'explicitly removes an APD modality without changing other fields',
@@ -298,7 +297,7 @@ Future<void> main() async {
     expect(body.containsKey('modalidad_apd_id'), true);
     expect(body['modalidad_apd_id'], null);
     expect(body.containsKey('proveedor_id'), false);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'modality maintenance uses the existing dialog pattern and keeps used names protected',
       (tester) async {
@@ -355,7 +354,7 @@ Future<void> main() async {
     expect(find.text('El nombre está protegido por su uso histórico.'),
         findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'advisor sees assigned inactive APD modality without catalog access',
       (tester) async {
@@ -372,7 +371,7 @@ Future<void> main() async {
     expect(find.text('Gestionar modalidades'), findsNothing);
     expect(_selector('modality'), findsNothing);
     expect(api.modalityReads, 0);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'resources are read per obligation including unknown and zero, with legacy value separate',
       (tester) async {
@@ -416,7 +415,7 @@ Future<void> main() async {
     expect(api.patches, isEmpty);
     expect(api.events, 0);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'no resources show No registrado without a null legacy field or computed total',
       (tester) async {
@@ -427,7 +426,7 @@ Future<void> main() async {
     expect(
         find.text('Cantidad recibida — histórico contractual'), findsNothing);
     expect(api.patches, isEmpty);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'M40R separates estimated and confirmed figures including explicit clearing',
       (tester) async {
@@ -452,7 +451,7 @@ Future<void> main() async {
     expect(
         (api.patches.single.data as Map).containsKey('monto_estimado'), false);
     expect(api.values['monto_estimado'], '1000.00');
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('HTTP rejection shows business error and reloads persisted data',
       (tester) async {
     final api = _Api('M40R')..values['monto_estimado'] = '100.00';
@@ -479,7 +478,7 @@ Future<void> main() async {
     expect(api.events, 0);
     expect(api.reads, 2);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('lost response retries the same audited operation',
       (tester) async {
     final api = _Api('M10')..lose = true;
@@ -496,7 +495,7 @@ Future<void> main() async {
         (api.patches[1].data as Map)['solicitud_id']);
     expect(api.events, 1);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'date capture is optional and clear does not replace it with today',
       (tester) async {
@@ -523,7 +522,7 @@ Future<void> main() async {
         find.byKey(const Key('followup-reason')), 'Corrección de fecha');
     await _save(tester);
     expect(api.values['fecha_inicio_tramite'], null);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets('existing payment navigation remains an external read workflow',
       (tester) async {
     final api = _Api('APD');
@@ -535,7 +534,7 @@ Future<void> main() async {
     expect(api.patches, isEmpty);
     expect(
         api.requests.any((r) => r.path.contains('pagos-programados')), false);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   testWidgets(
       'contract detail opens followup without changing its edit controls',
       (tester) async {
@@ -544,7 +543,7 @@ Future<void> main() async {
     expect(find.text('Seguimiento M40R'), findsOneWidget);
     expect(api.reads, 1);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
       for (final code in ['APD', 'M10', 'M40', 'M40R']) {
@@ -597,7 +596,7 @@ Future<void> main() async {
           } finally {
             debugDefaultTargetPlatformOverride = null;
           }
-        }, skip: AppEnv.demoMode);
+        }, tags: 'api-mode');
       }
     }
   }

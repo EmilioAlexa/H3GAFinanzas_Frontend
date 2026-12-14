@@ -25,7 +25,7 @@ void main() {
       expect(adapter.requests, hasLength(1));
       await tester.pumpWidget(const SizedBox());
       router.dispose();
-    });
+    }, tags: 'api-mode');
   }
 
   for (final role in [
@@ -50,7 +50,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       router.dispose();
-    });
+    }, tags: 'api-mode');
   }
 
   testWidgets('financial role uses the full original editing form',
@@ -93,7 +93,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'contracts disable advisor editing while preserving the rest of the form',
@@ -123,7 +123,7 @@ void main() {
     expect(write.data, isNot(contains('asesor_id')));
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets('409 locks the advisor selector and retains typed client data',
       (tester) async {
@@ -156,7 +156,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'summary uses all 37 clients before pagination, search and filters',
@@ -208,7 +208,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets('provided CURP stays above phone using original typography',
       (tester) async {
@@ -230,7 +230,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets('omitted, blank and technical contact values remain neutral',
       (tester) async {
@@ -253,7 +253,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets('unknown status never becomes active and empty list counts zero',
       (tester) async {
@@ -275,7 +275,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets('active summary follows existing refresh after state changes',
       (tester) async {
@@ -302,7 +302,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   for (final width in [390.0, 768.0, 1366.0, 1440.0, 1920.0]) {
     testWidgets('real directory with neutral contacts fits Windows at $width',
@@ -325,7 +325,7 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
-    });
+    }, tags: 'api-mode');
   }
 
   for (final role in [UserRole.administrador, UserRole.asesor]) {
@@ -373,7 +373,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       router.dispose();
-    });
+    }, tags: 'api-mode');
   }
 
   testWidgets('detail loading failure does not open an empty editor',
@@ -388,7 +388,7 @@ void main() {
     expect(router.routeInformationProvider.value.uri.path, '/clientes');
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'cancel edit leaves record untouched and failed save keeps modal values',
@@ -414,7 +414,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   for (final width in [390.0, 768.0, 1280.0]) {
     testWidgets(
@@ -472,7 +472,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       router.dispose();
-    });
+    }, tags: 'api-mode');
 
     testWidgets('real client relations fit viewport $width', (tester) async {
       final router = await _mount(tester, UserRole.asesor, _ClientesAdapter(),
@@ -485,7 +485,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       router.dispose();
-    });
+    }, tags: 'api-mode');
   }
 
   testWidgets('real pagination and search preserve all loaded records',
@@ -511,7 +511,7 @@ void main() {
     expect(find.text('Ana López'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   for (final role in UserRole.values) {
     testWidgets('real directory respects create permission for ${role.name}',
@@ -525,7 +525,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       router.dispose();
-    });
+    }, tags: 'api-mode');
   }
 
   for (final role in UserRole.values) {
@@ -562,7 +562,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       router.dispose();
-    });
+    }, tags: 'api-mode');
   }
 
   for (final role in UserRole.values) {
@@ -588,7 +588,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       router.dispose();
-    });
+    }, tags: 'api-mode');
   }
 
   testWidgets('API validation error keeps form values and allows retry',
@@ -612,7 +612,7 @@ void main() {
         isNotNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets('real edit fetches detail, patches and refreshes directory',
       (tester) async {
@@ -635,7 +635,7 @@ void main() {
     expect(find.text('Ana María López'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 
   testWidgets(
       'real filters include every service and client operational status',
@@ -658,7 +658,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     router.dispose();
-  });
+  }, tags: 'api-mode');
 }
 
 const _fullDetail = <String, dynamic>{

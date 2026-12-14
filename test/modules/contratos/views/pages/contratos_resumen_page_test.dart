@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:h3ga_finanzas/app/config/env.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/network/api_client.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
@@ -104,7 +103,7 @@ void main() {
       expect(api.requests, hasLength(2));
       expect(api.summaryRequests, hasLength(1));
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   for (final role in UserRole.values) {
@@ -175,7 +174,7 @@ void main() {
       expect(api.requests, hasLength(1));
       expect(api.summaryRequests, hasLength(1));
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   testWidgets('clamps an advanced page after the authorized collection shrinks',
@@ -199,7 +198,7 @@ void main() {
         previous: false, next: false);
     expect(find.text('FOLIO-remaining'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets(
       'incomplete dates and values retain neutral cards and original subtitles',
@@ -214,7 +213,7 @@ void main() {
     expect(_metric(tester, 'Saldo por cobrar programado').value, '—');
     expect(find.text('Pendiente de integración'), findsNothing);
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets(
       'summary read failure preserves the list and active count with neutral indicators',
@@ -231,7 +230,7 @@ void main() {
     expect(find.text('FOLIO-a'), findsOneWidget);
     expect(api.summaryRequests, hasLength(1));
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   testWidgets('empty real response has no fixtures and exact zero values',
       (tester) async {
@@ -246,7 +245,7 @@ void main() {
     expect(find.text('M40202500001'), findsNothing);
     expect(api.requests, hasLength(1));
     expect(tester.takeException(), isNull);
-  }, skip: AppEnv.demoMode);
+  }, tags: 'api-mode');
 
   for (final (label, action, expected) in [
     ('detail', 'Abrir contrato FOLIO-a', 'Detalle a'),
@@ -267,7 +266,7 @@ void main() {
       expect(find.text(expected), findsOneWidget);
       expect(api.requests, hasLength(1));
       expect(tester.takeException(), isNull);
-    }, skip: AppEnv.demoMode);
+    }, tags: 'api-mode');
   }
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
@@ -295,7 +294,7 @@ void main() {
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
-      }, skip: AppEnv.demoMode);
+      }, tags: 'api-mode');
     }
   }
 
@@ -317,7 +316,7 @@ void main() {
             .any((b) => b.label == 'Pausado' && b.tone == AppBadgeTone.danger),
         isTrue);
     expect(tester.takeException(), isNull);
-  }, skip: !AppEnv.demoMode);
+  }, tags: 'demo-mode');
 }
 
 Future<void> _chooseFilter(
