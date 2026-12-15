@@ -133,6 +133,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
   }
 
   String? _fileError;
+  bool _creationUnconfirmed = false;
 
   String? _initializedContractId;
   ContractEditSession? _editSession;
@@ -823,13 +824,14 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
           const SizedBox(height: AppTheme.space4),
           FilledButton(
             onPressed: saving ||
+                    _creationUnconfirmed ||
                     (!AppEnv.demoMode &&
                         !editing &&
                         (!_optionsAvailable ||
                             _services.isEmpty ||
                             _clients.isEmpty))
                 ? null
-                : () => _save(context, session, existing),
+                : () => _save(session, existing),
             child: Text(editing ? 'Guardar cambios' : 'Crear contrato'),
           ),
           TextButton(
@@ -837,7 +839,8 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
                 ? null
                 : () => context
                     .go(editing ? '/contratos/${existing.id}' : '/contratos'),
-            child: const Text('Cancelar'),
+            child:
+                Text(_creationUnconfirmed ? 'Consultar contratos' : 'Cancelar'),
           ),
         ],
       ),
@@ -1104,16 +1107,19 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
   }
 
   Future<void> _save(
-    BuildContext context,
     AuthSessionModel session,
     ContratoModel? existing,
   ) async {
-    if (!_formKey.currentState!.validate() || _saving) return;
+    if (_saving ||
+        _creationUnconfirmed ||
+        !(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
     if (existing != null) {
       setState(() => _saving = true);
       try {
         final saved = await _editSession!.save(context, ref, session.role);
-        if (saved && context.mounted) context.go('/contratos/${existing.id}');
+        if (saved && mounted) context.go('/contratos/${existing.id}');
       } finally {
         if (mounted) setState(() => _saving = false);
       }
@@ -1150,6 +1156,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
           },
         });
 
+        if (!mounted) return;
         if (_documents.isNotEmpty) {
           final repository = ref.read(contratosRepositoryProvider);
           repository.retainPendingDocuments(contract.id,
@@ -1157,20 +1164,28 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
           try {
             await repository.retryDocuments(contract.id);
           } catch (_) {
-            if (context.mounted) {
+            if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                   content: Text(
                       'Contrato creado. Hay documentos pendientes; reintenta desde el detalle.')));
             }
           }
         }
+        if (!mounted) return;
         ref.invalidate(contratoDetailProvider(contract.id));
 
-        if (context.mounted) context.go('/contratos/${contract.id}');
+        context.go('/contratos/${contract.id}');
       } catch (error) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(_creationError(error))));
+        if (mounted) {
+          final status =
+              error is DioException ? error.response?.statusCode : null;
+          _creationUnconfirmed = error is FormatException ||
+              error is TypeError ||
+              error is DioException && (status == null || status >= 500);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(_creationUnconfirmed
+                  ? 'No se pudo confirmar el alta. Consulta Contratos antes de volver a registrarlo.'
+                  : _creationError(error))));
         }
       } finally {
         if (mounted) setState(() => _saving = false);

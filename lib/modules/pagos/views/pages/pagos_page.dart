@@ -255,7 +255,7 @@ class _PagosPageState extends ConsumerState<PagosPage> {
               AppDataColumn(
                   label: 'Número de pago',
                   showOnMedium: false,
-                  value: (p) => Text(_paymentNumber(p))),
+                  value: (p) => Text(p.scheduleLabel)),
               AppDataColumn(
                   label: 'Importe',
                   numeric: true,
@@ -353,7 +353,7 @@ class _PagosPageState extends ConsumerState<PagosPage> {
               p.fechaPago == null
                   ? 'Sin fecha histórica'
                   : MoneyFormatter.formatDate(p.fechaPago!)),
-          _line('Pago', _paymentNumber(p)),
+          _line('Pago', p.scheduleLabel),
           _line('Importe', MoneyFormatter.format(p.monto)),
           _line('Forma de pago', p.formaPago),
           _line(
@@ -385,13 +385,4 @@ class _PagosPageState extends ConsumerState<PagosPage> {
         'En revisión' => AppBadgeTone.info,
         _ => AppBadgeTone.warning,
       });
-
-  String _paymentNumber(PagoModel payment) {
-    final number = payment.numeroPago;
-    final total = payment.cantidadPagos;
-    if (number == null || total == null) return 'Sin número de pago';
-    return total == 1
-        ? 'Pago único · $number de $total'
-        : 'Mensualidad $number de $total';
-  }
 }

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +21,7 @@ import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../../pagos/models/pago_review_policy.dart';
+import '../../../pagos/models/payment_api_error.dart';
 import '../../../pagos/pagos.dart';
 
 class ValidacionDetallePage extends ConsumerStatefulWidget {
@@ -116,11 +118,9 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
           ),
           AppPageHeader(
             eyebrow: 'Pago ${payment.folio}',
-            title: payment.numeroPago == null || payment.cantidadPagos == null
+            title: payment.numeroPago == null
                 ? payment.clienteNombre
-                : payment.cantidadPagos == 1
-                    ? 'Pago único · ${payment.numeroPago} de ${payment.cantidadPagos}'
-                    : 'Mensualidad ${payment.numeroPago} de ${payment.cantidadPagos}',
+                : payment.scheduleLabel,
             description:
                 '${payment.clienteNombre} · ${payment.contratoFolio} · ${payment.fechaPago == null ? 'Sin fecha histórica' : MoneyFormatter.formatDate(payment.fechaPago!)}',
             actions: const [],
@@ -365,7 +365,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
         _field('Cliente', payment.clienteNombre),
         _field('Contrato', payment.contratoFolio),
         _field('Servicio', payment.servicioNombre),
-        _field('Número de pago', _paymentNumber(payment)),
+        _field('Número de pago', payment.scheduleLabel),
         _field('Monto', '${MoneyFormatter.format(payment.monto)} MXN'),
         _field('Método', payment.formaPago),
         _field(
@@ -418,8 +418,8 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
 
   Widget _progressRow(String label, int index, int activeIndex,
       {required bool isLast, required List<String> history}) {
-    final completed =
-        index != activeIndex && history.any((entry) =>
+    final completed = index != activeIndex &&
+        history.any((entry) =>
             entry.contains(label) ||
             (index == 1 && entry.contains('por autorizar')));
     final current = activeIndex == index;
@@ -529,11 +529,15 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
           icon: const Icon(Icons.cancel_outlined),
           label: const Text('Rechazar pago', textAlign: TextAlign.center),
         );
-        if (constraints.maxWidth < 310) {
-          return Wrap(
-              spacing: AppTheme.space2,
-              runSpacing: AppTheme.space2,
-              children: [approve, reject]);
+        if (constraints.maxWidth < 340) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              approve,
+              const SizedBox(height: AppTheme.space2),
+              reject
+            ],
+          );
         }
         return Align(
           alignment: Alignment.centerLeft,
@@ -553,7 +557,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   Future<void> _confirmAction(BuildContext context, WidgetRef ref,
       AuthSessionModel session, PagoModel payment, String action) async {
     if (_reviewing) return;
-    final commentController = TextEditingController();
+    var comment = '';
     final rejecting = action == 'rechazar';
     final sending = action == 'enviar_a_autorizacion';
     final title = rejecting
@@ -578,7 +582,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
             ),
             const SizedBox(height: AppTheme.space3),
             TextField(
-              controller: commentController,
+              onChanged: (value) => comment = value,
               maxLength: 1000,
               maxLines: 3,
               decoration: const InputDecoration(
@@ -604,14 +608,10 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
         ],
       ),
     );
-    if (confirmed != true || !context.mounted) {
-      commentController.dispose();
-      return;
-    }
-    if (rejecting && commentController.text.trim().isEmpty) {
+    if (confirmed != true || !context.mounted || _reviewing) return;
+    if (rejecting && comment.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Indica el motivo de rechazo.')));
-      commentController.dispose();
       return;
     }
     setState(() => _reviewing = true);
@@ -622,10 +622,10 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
         controller.changeReviewStateDemo(
             paymentId: payment.id,
             action: action,
-            comment: commentController.text,
+            comment: comment,
             actor: session.name);
       } else {
-        await controller.reviewApi(payment, action, commentController.text);
+        await controller.reviewApi(payment, action, comment);
       }
       if (mounted) ref.invalidate(pagoDetailProvider(payment.id));
       if (context.mounted) {
@@ -635,16 +635,18 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
       }
     } catch (error) {
       if (context.mounted) {
+        if (error is DioException && error.response?.statusCode == 409) {
+          ref.invalidate(pagoDetailProvider(payment.id));
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
               content: Text(error is StateError
                   ? error.message.toString()
-                  : ApiErrorModel.fromObject(error).message)),
+                  : paymentApiMessage(error))),
         );
       }
     } finally {
       if (mounted) setState(() => _reviewing = false);
-      commentController.dispose();
     }
   }
 
@@ -702,15 +704,6 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
           ],
         ),
       );
-
-  String _paymentNumber(PagoModel payment) {
-    final number = payment.numeroPago;
-    final total = payment.cantidadPagos;
-    if (number == null || total == null) return 'Sin número en la respuesta';
-    return total == 1
-        ? 'Pago único · $number de $total'
-        : 'Mensualidad $number de $total';
-  }
 
   AppBadgeTone _stateTone(String status) => switch (status) {
         'Validado' => AppBadgeTone.success,

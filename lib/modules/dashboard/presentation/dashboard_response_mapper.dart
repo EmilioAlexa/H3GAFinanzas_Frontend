@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/network/finanzas_api.dart';
 import '../../../core/utils/money_formatter.dart';
+import '../../../core/utils/scheduled_payment_label.dart';
 import '../models/dashboard_model.dart';
 
 /// Adapts the existing aggregate for the shared demo/real Dashboard widgets.
@@ -123,7 +124,7 @@ abstract final class DashboardResponseMapper {
               title: collection.client,
               detail: '${collection.service} · Próximo cobro',
               kind: DashboardTaskKind.calendar,
-              route: '/pagos',
+              route: dashboardCollectionRoute(collection),
             ),
       ],
       advisorAgenda: [
@@ -225,6 +226,7 @@ abstract final class DashboardResponseMapper {
               case final DateTime date)
             if (_amount(row['importe_pendiente']) case final Decimal amount)
               (
+                contractId: _contractId(row['contrato_id']),
                 dueDate: date,
                 client: _readable(
                     apiMap(row['cliente'])['nombre'], 'Cliente no disponible'),
@@ -235,13 +237,23 @@ abstract final class DashboardResponseMapper {
               ),
       ];
 
+  static String? _contractId(Object? value) => value is String &&
+          RegExp(r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+                  caseSensitive: false)
+              .hasMatch(value)
+      ? value
+      : null;
+
   static String _collectionDescription(Map<String, dynamic> row) {
     final number = _count(row['numero_pago']);
-    final total = _count(row['cantidad_pagos']);
     return [
-      if (_readable(apiMap(row['tipo_cobro'])['nombre']).isNotEmpty)
-        _readable(apiMap(row['tipo_cobro'])['nombre']),
-      if (number != null) total == null ? 'Pago $number' : '$number de $total',
+      if (number != null)
+        scheduledPaymentLabel(
+          number: number,
+          total: _count(row['cantidad_pagos']),
+          service: _readable(apiMap(row['servicio'])['nombre']),
+          collectionType: _readable(apiMap(row['tipo_cobro'])['nombre']),
+        ),
       if (_readable(row['folio']).isNotEmpty) _readable(row['folio']),
     ].join(' · ');
   }

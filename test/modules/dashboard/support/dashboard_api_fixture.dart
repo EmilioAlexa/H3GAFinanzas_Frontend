@@ -1,3 +1,5 @@
+const upcomingContractId = 'f914c2ad-40b4-43dd-9863-cbce972a5448';
+
 /// HTTP-shaped test data only, never imported by application code.
 Map<String, dynamic> dashboardApiFixture({bool advisor = false}) => {
       'alcance': advisor ? 'asesor' : 'global',
@@ -76,6 +78,7 @@ Map<String, dynamic> dashboardApiFixture({bool advisor = false}) => {
         'items': [
           {
             'fecha_esperada': '2026-12-04',
+            'contrato_id': upcomingContractId,
             'cliente': {'id': 'client-api', 'nombre': 'Cliente API'},
             'servicio': {'id': 1, 'nombre': 'Modalidad 40'},
             'tipo_cobro': {'id': 1, 'nombre': 'Mensualidad'},

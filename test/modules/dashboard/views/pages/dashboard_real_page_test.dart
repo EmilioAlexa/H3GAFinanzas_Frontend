@@ -43,8 +43,7 @@ void main() {
           expect(cards[4].tone, AppMetricTone.accent);
           expect(find.byType(BarChart), findsOneWidget);
           expect(find.text('Cliente API'), findsOneWidget);
-          expect(
-              find.text('Modalidad 40 · Mensualidad · 7 de 12 · M40202600001'),
+          expect(find.text('Modalidad 40 · Mensualidad 7 de 12 · M40202600001'),
               findsOneWidget);
           expect(find.text('04 DIC'), findsOneWidget);
           expect(find.text(r'$10,000.55'), findsOneWidget);

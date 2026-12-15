@@ -42,7 +42,7 @@ class ContratosController
 
   Future<ContratoModel> create(Map<String, dynamic> payload) async {
     final contract = await _repository.create(payload);
-    if (mounted) await load();
+    if (mounted) unawaited(load());
     return contract;
   }
 

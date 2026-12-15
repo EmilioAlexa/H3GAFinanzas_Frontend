@@ -65,12 +65,18 @@ typedef DashboardTask = ({
 });
 
 typedef DashboardCollection = ({
+  String? contractId,
   DateTime dueDate,
   String client,
   String service,
   String description,
   Decimal amount,
 });
+
+String dashboardCollectionRoute(DashboardCollection collection) =>
+    collection.contractId == null
+        ? '/pagos'
+        : '/contratos/${collection.contractId}';
 
 typedef DashboardActivity = ({
   String title,

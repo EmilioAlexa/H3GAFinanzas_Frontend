@@ -78,9 +78,8 @@ class PagoDetallePage extends ConsumerWidget {
                 'Cliente': payment.clienteNombre,
                 'Contrato': payment.contratoFolio,
                 'Servicio': payment.servicioNombre,
-                'Número de pago': payment.numeroPago == null
-                    ? '—'
-                    : '${payment.numeroPago} de ${payment.cantidadPagos ?? '—'}',
+                'Número de pago':
+                    payment.numeroPago == null ? '—' : payment.scheduleLabel,
                 'Importe del pago': MoneyFormatter.format(payment.monto),
                 'Fecha de pago': payment.fechaPago == null
                     ? 'Sin fecha histórica'
@@ -140,7 +139,7 @@ class PagoDetallePage extends ConsumerWidget {
             eyebrow: 'Pago ${payment.folio}',
             title: payment.numeroPago == null
                 ? payment.folio
-                : 'Mensualidad ${payment.numeroPago} de ${payment.cantidadPagos ?? '—'}',
+                : payment.scheduleLabel,
             description:
                 'Registrado el ${payment.fechaRegistro == null ? 'Sin fecha de registro' : MoneyFormatter.formatDate(payment.fechaRegistro!)}',
             actions: [

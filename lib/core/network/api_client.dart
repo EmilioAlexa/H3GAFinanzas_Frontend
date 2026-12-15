@@ -39,9 +39,15 @@ Dio createApiClient({
           return;
         }
         final token = await storage.readToken();
-        if (token != null && token.isNotEmpty) {
-          options.headers['Authorization'] = 'Bearer $token';
+        if (token == null || token.isEmpty) {
+          handler.reject(DioException.badResponse(
+            statusCode: 401,
+            requestOptions: options,
+            response: Response<void>(requestOptions: options, statusCode: 401),
+          ));
+          return;
         }
+        options.headers['Authorization'] = 'Bearer $token';
         handler.next(options);
       },
       onError: (error, handler) async {

@@ -10,6 +10,7 @@ import '../../../../core/demo/demo_evidence_assets.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/platform/selected_file.dart';
 import '../../../../core/utils/money_formatter.dart';
+import '../../../../core/utils/scheduled_payment_label.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_dialog.dart';
@@ -201,7 +202,9 @@ class ContratoDetallePage extends ConsumerWidget {
               ? _paymentCalendar(context, contract)
               : _card(
                   child: ContractScheduleSection(
-                      id: contract.id, code: contract.codigoServicio)),
+                      id: contract.id,
+                      code: contract.codigoServicio,
+                      paymentCount: contract.cantidadPagos)),
           const SizedBox(height: AppTheme.space4),
           _documentsActivity(context, contract),
         ],
@@ -439,7 +442,10 @@ class ContratoDetallePage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Calendario de mensualidades',
+          Text(
+              const {'M10', 'M40'}.contains(contract.codigoServicio)
+                  ? 'Calendario de mensualidades'
+                  : 'Cobros programados',
               style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: AppTheme.space2),
           const Text('Consulta qué pagos están cubiertos y cuáles faltan.'),
@@ -449,7 +455,7 @@ class ContratoDetallePage extends ConsumerWidget {
             runSpacing: AppTheme.space3,
             children: [
               for (var number = 1; number <= count; number++)
-                _paymentCalendarItem(context, number, payments),
+                _paymentCalendarItem(context, contract, number, payments),
             ],
           ),
         ],
@@ -459,6 +465,7 @@ class ContratoDetallePage extends ConsumerWidget {
 
   Widget _paymentCalendarItem(
     BuildContext context,
+    ContratoModel contract,
     int number,
     List<PagoModel> payments,
   ) {
@@ -478,7 +485,12 @@ class ContratoDetallePage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Mensualidad $number',
+          Text(
+              scheduledPaymentLabel(
+                number: number,
+                total: contract.cantidadPagos,
+                service: contract.servicioNombre,
+              ),
               style: const TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: AppTheme.space1),
           AppBadge(label: state, tone: tone),

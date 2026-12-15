@@ -20,6 +20,17 @@ import '../../support/dashboard_api_fixture.dart';
 void main() {
   setUpAll(() => initializeDateFormatting('es_MX'));
 
+  for (final role in UserRole.values) {
+    testWidgets('an upcoming collection opens its exact contract for $role',
+        (tester) async {
+      final router = await _mount(tester, initial: '/dashboard', role: role);
+      await _tap(tester, find.text('Cliente API'));
+      expect(router.routerDelegate.currentConfiguration.uri.path,
+          '/contratos/$upcomingContractId');
+      expect(tester.takeException(), isNull);
+    }, tags: 'api-mode');
+  }
+
   testWidgets(
       'demo overdue link keeps original fixtures and permits clearing the filter',
       (tester) async {
@@ -177,6 +188,7 @@ Future<GoRouter> _mount(WidgetTester tester,
         builder: (_, state) => Scaffold(
             body: PagosProgramadosPage(
                 initialStatus: state.uri.queryParameters['estado']))),
+    GoRoute(path: '/contratos/:id', builder: (_, __) => const Scaffold()),
   ]);
   addTearDown(router.dispose);
   await tester.pumpWidget(ProviderScope(overrides: [
@@ -245,7 +257,7 @@ class _Dashboard extends DashboardRepository {
   @override
   Future<DashboardModel?> load(UserRole role) async {
     if (AppEnv.demoMode) return DashboardDemoFixtures.forRole(role);
-    final body = dashboardApiFixture();
+    final body = dashboardApiFixture(advisor: role == UserRole.asesor);
     (body['cobranza'] as Map)['vencidas'] = 7;
     return DashboardResponseMapper.fromResponse(body);
   }

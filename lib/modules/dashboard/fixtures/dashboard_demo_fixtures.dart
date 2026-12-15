@@ -111,6 +111,7 @@ abstract final class DashboardDemoFixtures {
         for (final collection in [
           (
             offset: 1,
+            contractId: 'demo-contract-1',
             client: 'Elena Robles',
             service: 'Modalidad 40',
             description: 'Mensualidad 7 de 12',
@@ -118,6 +119,7 @@ abstract final class DashboardDemoFixtures {
           ),
           (
             offset: 2,
+            contractId: 'demo-contract-2',
             client: 'Carlos Mendoza',
             service: 'Modalidad 10',
             description: 'Mensualidad 3 de 6',
@@ -125,14 +127,16 @@ abstract final class DashboardDemoFixtures {
           ),
           (
             offset: 4,
+            contractId: 'demo-contract-3',
             client: 'Sofía Ramírez',
             service: 'APD',
-            description: 'Pago único · 1 de 1',
+            description: 'Pago único',
             amount: '42500',
           ),
         ])
           (
             dueDate: DateTime.now().add(Duration(days: collection.offset)),
+            contractId: collection.contractId,
             client: collection.client,
             service: collection.service,
             description: collection.description,
@@ -212,13 +216,13 @@ abstract final class DashboardDemoFixtures {
             title: 'Elena Robles',
             detail: 'Modalidad 40 · Próximo cobro',
             kind: DashboardTaskKind.calendar,
-            route: '/clientes',
+            route: '/contratos/demo-contract-1',
           ),
           (
             title: 'Sofía Ramírez',
             detail: 'APD · Cobro al cliente',
             kind: DashboardTaskKind.overdue,
-            route: '/clientes',
+            route: '/contratos/demo-contract-3',
           ),
           (
             title: 'Ana López',

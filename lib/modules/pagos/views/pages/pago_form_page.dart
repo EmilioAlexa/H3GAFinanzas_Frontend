@@ -10,6 +10,7 @@ import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/platform/selected_file.dart';
 import '../../../../core/utils/money_formatter.dart';
+import '../../../../core/utils/scheduled_payment_label.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_searchable_select.dart';
@@ -159,7 +160,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
         paymentState.valueOrNull?.payments
             .where((payment) => payment.id == widget.paymentId)
             .firstOrNull;
-    if (detailState?.hasError == true) {
+    if (_savedId == null && detailState?.hasError == true) {
       return AppStatePanel(
           icon: Icons.cloud_off_outlined,
           title: 'No se pudo cargar el pago',
@@ -169,7 +170,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                   ref.invalidate(pagoDetailProvider(widget.paymentId!)),
               child: const Text('Reintentar')));
     }
-    if (widget.paymentId != null) {
+    if (widget.paymentId != null && _savedId == null) {
       if (paymentState.isLoading || detailState?.isLoading == true) {
         return const Center(child: CircularProgressIndicator());
       }
@@ -257,6 +258,13 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                   matchingSchedules,
                   session.role,
                   contracts,
+                  optionsState?.hasError == true ||
+                      options?.methodError != null ||
+                      (session.role == UserRole.administrador &&
+                          _isCash &&
+                          _receiverMessage != null),
+                  paymentState.hasError ||
+                      paymentState.valueOrNull?.scheduledError != null,
                 );
                 if (!wide) {
                   return Column(
@@ -376,7 +384,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                     ...matchingSchedules.map((schedule) => DropdownMenuItem(
                           value: schedule.id,
                           child: Text(
-                            'Mensualidad ${schedule.numeroPago} · ${_scheduleDate(schedule)}',
+                            '${_scheduleLabel(schedule, _findContract(matchingContracts))} · ${_scheduleDate(schedule)}',
                             overflow: TextOverflow.ellipsis,
                           ),
                         )),
@@ -387,7 +395,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             ),
             if (_findSchedule(matchingSchedules) case final schedule?) ...[
               const SizedBox(height: AppTheme.space3),
-              _selectedSchedule(schedule),
+              _selectedSchedule(schedule, _findContract(matchingContracts)),
             ],
           ],
         ),
@@ -592,6 +600,8 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
     List<PagoProgramadoModel> schedules,
     UserRole role,
     List<ContratoModel> contracts,
+    bool retryOptions,
+    bool retrySchedules,
   ) {
     final amount = _parsedAmount();
     final schedule = _findSchedule(schedules);
@@ -615,7 +625,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             'Pago',
             schedule == null
                 ? 'Sin pago programado'
-                : '${schedule.numeroPago} de ${contract?.cantidadPagos ?? schedule.numeroPago}',
+                : _scheduleLabel(schedule, contract),
           ),
           _summaryLine(
               'Monto', amount == null ? '—' : MoneyFormatter.format(amount)),
@@ -650,19 +660,24 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             if (contracts.isEmpty)
               const Text('Sin contratos disponibles para registrar pagos.'),
             if (_receiverMessage != null && _isCash) Text(_receiverMessage!),
-            if (ref
-                    .watch(pagosControllerProvider(role))
-                    .valueOrNull
-                    ?.scheduledError !=
-                null)
+            if (retrySchedules)
               const Text(
                   'No se pudieron consultar las obligaciones. Reintenta antes de asociar el pago a un cobro.'),
-            TextButton(
-                onPressed: () {
-                  ref.invalidate(pagoOptionsProvider(role));
-                  ref.read(pagosControllerProvider(role).notifier).load();
-                },
-                child: const Text('Actualizar opciones')),
+            if (retryOptions || retrySchedules)
+              TextButton(
+                  onPressed: _saving
+                      ? null
+                      : () {
+                          if (retryOptions) {
+                            ref.invalidate(pagoOptionsProvider(role));
+                          }
+                          if (retrySchedules) {
+                            ref
+                                .read(pagosControllerProvider(role).notifier)
+                                .load();
+                          }
+                        },
+                  child: const Text('Reintentar carga')),
           ],
           if (_savedId != null)
             const Text('El pago se guardó. Completa la evidencia pendiente.')
@@ -686,7 +701,9 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                     ? (_files.isEmpty ? 'Ver pago' : 'Reintentar evidencia')
                     : _creationUnconfirmed
                         ? 'Verificar y reintentar registro'
-                        : 'Registrar y enviar a revisión'),
+                        : widget.paymentId == null
+                            ? 'Registrar y enviar a revisión'
+                            : 'Guardar y reenviar a revisión'),
           ),
           TextButton(
             onPressed: _saving ? null : () => _leave(context),
@@ -826,7 +843,18 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
         child: Text(value, overflow: TextOverflow.ellipsis),
       );
 
-  Widget _selectedSchedule(PagoProgramadoModel schedule) => Container(
+  String _scheduleLabel(
+          PagoProgramadoModel schedule, ContratoModel? contract) =>
+      scheduledPaymentLabel(
+        number: schedule.numeroPago,
+        total: contract?.cantidadPagos,
+        service: contract?.servicioNombre ?? schedule.servicioNombre,
+        collectionType: schedule.tipoCobroNombre,
+      );
+
+  Widget _selectedSchedule(
+          PagoProgramadoModel schedule, ContratoModel? contract) =>
+      Container(
         padding: const EdgeInsets.all(AppTheme.space3),
         decoration: BoxDecoration(
           color: AppTheme.infoBackground,
@@ -845,7 +873,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                   const Text('Pago seleccionado',
                       style: TextStyle(color: AppTheme.muted, fontSize: 11)),
                   const SizedBox(height: AppTheme.space1),
-                  Text('Mensualidad ${schedule.numeroPago} de pago',
+                  Text(_scheduleLabel(schedule, contract),
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   Text('Vencimiento: ${_scheduleDate(schedule)}',
                       style:
@@ -1091,6 +1119,10 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
         if (pending != null && payment.id != pending['solicitud_id']) {
           throw const FormatException(
               'El servidor devolvió un identificador de pago distinto.');
+        }
+        if (pending == null && payment.id != widget.paymentId) {
+          throw const FormatException(
+              'La corrección devolvió un identificador de pago distinto.');
         }
         _savedId = payment.id;
         _pendingCreate = null;

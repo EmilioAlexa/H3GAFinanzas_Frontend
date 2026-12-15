@@ -57,7 +57,7 @@ final pagoOptionsProvider =
     }
   } else {
     receiverMessage =
-        'Selecciona tu sesión solo si recibiste el efectivo. Consultar otros receptores requiere un endpoint autorizado.';
+        'Selecciona tu sesión solo si recibiste el efectivo. Consultar otros receptores requiere un rol autorizado.';
   }
   List<PagoOption> options(Object? rows) => (rows as List<Map<String, dynamic>>)
       .map((e) => (id: e['id'] as int, name: e['nombre'] as String))

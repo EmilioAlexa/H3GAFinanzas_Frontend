@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/theme/app_theme.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/utils/money_formatter.dart';
+import '../../../../core/utils/scheduled_payment_label.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../pagos/models/pago_model.dart';
@@ -43,9 +44,10 @@ Widget _retry(Object error, VoidCallback retry) =>
 /// Read-only obligations; backend is the only source of balances and operational states.
 class ContractScheduleSection extends ConsumerWidget {
   const ContractScheduleSection(
-      {required this.id, required this.code, super.key});
+      {required this.id, required this.code, this.paymentCount, super.key});
   final String id;
   final String? code;
+  final int? paymentCount;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(contractSchedulesProvider(id));
@@ -92,7 +94,8 @@ class ContractScheduleSection extends ConsumerWidget {
                 for (final row in rows)
                   SizedBox(
                     width: width,
-                    child: _ScheduleEntry(row: row, monthly: monthly),
+                    child: _ScheduleEntry(
+                        row: row, monthly: monthly, paymentCount: paymentCount),
                   ),
               ]);
             });
@@ -102,15 +105,23 @@ class ContractScheduleSection extends ConsumerWidget {
 }
 
 class _ScheduleEntry extends StatelessWidget {
-  const _ScheduleEntry({required this.row, required this.monthly});
+  const _ScheduleEntry(
+      {required this.row, required this.monthly, required this.paymentCount});
   final PagoProgramadoModel row;
   final bool monthly;
+  final int? paymentCount;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
     final period = row.periodo;
     final type = row.tipoCobroNombre ?? 'Sin tipo registrado';
+    final label = scheduledPaymentLabel(
+      number: row.numeroPago,
+      total: paymentCount,
+      service: row.servicioNombre,
+      collectionType: row.tipoCobroNombre,
+    );
     final background = switch (row.estado) {
       'Cubierto' => AppTheme.successBackground,
       'Pendiente' => AppTheme.warningBackground,
@@ -151,7 +162,7 @@ class _ScheduleEntry extends StatelessWidget {
                     : type,
                 style: theme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
-              Text('Pago n.º ${row.numeroPago}', style: theme.bodySmall),
+              if (monthly || type != label) Text(label, style: theme.bodySmall),
             ]),
             AppBadge(label: row.estado, tone: _tone(row.estado)),
           ],

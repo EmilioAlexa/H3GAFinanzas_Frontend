@@ -132,6 +132,19 @@ void main() {
     expect(unauthorizedCallbacks, 1);
   });
 
+  test('una consulta protegida tras logout se rechaza antes del envío',
+      () async {
+    await repository.logout();
+
+    await expectLater(
+      client.get<void>('/protegido'),
+      throwsA(isA<DioException>()
+          .having((error) => error.response?.statusCode, 'statusCode', 401)),
+    );
+    expect(paths, isEmpty);
+    expect(unauthorizedCallbacks, 0);
+  });
+
   test('el controlador restaura la sesión y cierra sesión', () async {
     storage.token = 'token-de-prueba';
     final controller = AuthController(repository,

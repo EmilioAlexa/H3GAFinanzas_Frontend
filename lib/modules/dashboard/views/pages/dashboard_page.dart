@@ -330,25 +330,21 @@ class DashboardPage extends ConsumerWidget {
       Column(
         children: [
           _responsivePair(
-            context,
             size,
             _incomePanel(context, model),
             _attentionPanel(context, model),
             firstFlex: 3,
             secondFlex: 2,
             equalHeight: true,
-            useTableLayout: true,
           ),
           const SizedBox(height: AppTheme.space5),
           _responsivePair(
-            context,
             size,
             _collectionsPanel(context, model.collections),
             _activityPanel(context, model.recentActivity),
             firstFlex: 3,
             secondFlex: 2,
             equalHeight: true,
-            useTableLayout: model.isRealData,
           ),
         ],
       );
@@ -359,7 +355,6 @@ class DashboardPage extends ConsumerWidget {
     WindowSizeClass size,
   ) =>
       _responsivePair(
-        context,
         size,
         _taskPanel(
           context,
@@ -385,14 +380,12 @@ class DashboardPage extends ConsumerWidget {
       );
 
   Widget _responsivePair(
-    BuildContext context,
     WindowSizeClass size,
     Widget first,
     Widget second, {
     required int firstFlex,
     required int secondFlex,
     bool equalHeight = false,
-    bool useTableLayout = false,
   }) {
     if (size != WindowSizeClass.expandido) {
       return Column(
@@ -404,7 +397,7 @@ class DashboardPage extends ConsumerWidget {
         ],
       );
     }
-    if (equalHeight && useTableLayout) {
+    if (equalHeight) {
       return Table(
         columnWidths: {
           0: FlexColumnWidth(firstFlex.toDouble()),
@@ -417,16 +410,14 @@ class DashboardPage extends ConsumerWidget {
         ],
       );
     }
-    final row = Row(
-      crossAxisAlignment:
-          equalHeight ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(flex: firstFlex, child: first),
         const SizedBox(width: AppTheme.space5),
         Expanded(flex: secondFlex, child: second),
       ],
     );
-    return equalHeight ? IntrinsicHeight(child: row) : row;
   }
 
   Widget _incomePanel(BuildContext context, DashboardModel model) => _panel(
@@ -738,7 +729,8 @@ class DashboardPage extends ConsumerWidget {
                 button: true,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppTheme.radiusField),
-                  onTap: () => context.go('/pagos'),
+                  onTap: () =>
+                      context.go(dashboardCollectionRoute(collections[index])),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       vertical: AppTheme.space2,

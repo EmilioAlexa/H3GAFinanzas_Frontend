@@ -14,10 +14,15 @@ void main() {
     );
   });
 
-  test('admin and assigned advisor roles can open client editing route', () {
+  test('both administrative roles and advisors can open client editing route',
+      () {
     expect(
       allowedRolesForLocation('/clientes/demo-client-1/editar'),
-      {UserRole.administrador, UserRole.asesor},
+      {
+        UserRole.administrador,
+        UserRole.administradorFinanciero,
+        UserRole.asesor
+      },
     );
   });
 

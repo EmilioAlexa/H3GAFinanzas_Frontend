@@ -11,15 +11,13 @@ Set<UserRole> allowedRolesForLocation(String path) {
   if (path == '/validacion' || path.startsWith('/validacion/')) {
     return {UserRole.administrador, UserRole.administradorFinanciero};
   }
-  if (path == '/clientes/nuevo') {
+  if (path == '/clientes/nuevo' ||
+      RegExp(r'^/clientes/[^/]+/editar$').hasMatch(path)) {
     return {
       UserRole.asesor,
       UserRole.administrador,
       UserRole.administradorFinanciero
     };
-  }
-  if (RegExp(r'^/clientes/[^/]+/editar$').hasMatch(path)) {
-    return {UserRole.administrador, UserRole.asesor};
   }
   if (path == '/comisiones/receptores' ||
       RegExp(r'^/comisiones/contratos/[^/]+/configuracion$').hasMatch(path)) {

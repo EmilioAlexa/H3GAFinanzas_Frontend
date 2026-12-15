@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:h3ga_finanzas/core/storage/token_storage.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
 import 'package:h3ga_finanzas/modules/contratos/controllers/contrato_options_controller.dart';
@@ -25,6 +26,137 @@ class _Auth extends AuthController {
 
 Future<void> main() async {
   await initializeDateFormatting('es_MX');
+  for (final status in ['creado', 'timeout', 'conflicto']) {
+    testWidgets('alta contractual $status conserva la navegación apropiada',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(status == 'creado' ? 390 : 1366, 1000);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const id = '628bce69-8d37-4c64-a86e-00fd82b42c91';
+      final dio = Dio();
+      addTearDown(dio.close);
+      final posts = <Map<String, dynamic>>[];
+      void Function()? finishList;
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
+        if (r.method != 'POST') {
+          void finish() => h.resolve(Response(requestOptions: r, data: {
+                'data': <Object>[],
+                'pagination': {'totalPages': 1},
+              }));
+          if (posts.isEmpty) {
+            finish();
+          } else {
+            finishList = finish;
+          }
+          return;
+        }
+        posts.add(Map<String, dynamic>.from(r.data as Map));
+        if (status == 'timeout') {
+          h.reject(DioException(
+              requestOptions: r, type: DioExceptionType.receiveTimeout));
+        } else if (status == 'conflicto') {
+          h.reject(DioException.badResponse(
+              statusCode: 409,
+              requestOptions: r,
+              response: Response<Map<String, dynamic>>(
+                  requestOptions: r,
+                  statusCode: 409,
+                  data: {
+                    'codigo': 'CLIENTE_CON_CONTRATO_ACTIVO',
+                    'message': 'Este cliente ya tiene un contrato activo.',
+                  })));
+        } else {
+          h.resolve(Response<Map<String, dynamic>>(requestOptions: r, data: {
+            'id': id,
+            'cliente_id': 'cliente',
+            'asesor_id': 'asesor',
+            'servicio_id': 90,
+            'folio': '2026000001',
+            'fecha_contrato': '2026-12-14',
+            'creado_en': '2026-12-14T16:00:00Z',
+            'estado_contrato_id': 108,
+            'estados_contratos': {'nombre': 'Activo'},
+            'servicios': {'nombre': 'APD', 'codigo_folio': 'APD'},
+          }));
+        }
+      }));
+      final router = GoRouter(initialLocation: '/contratos/nuevo', routes: [
+        GoRoute(
+            path: '/contratos/nuevo',
+            builder: (_, __) => const Scaffold(body: ContratoFormPage())),
+        GoRoute(
+            path: '/contratos/:id',
+            builder: (_, state) =>
+                Scaffold(body: Text('Detalle ${state.pathParameters['id']}'))),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(ProviderScope(overrides: [
+        authControllerProvider.overrideWith((_) => _Auth()),
+        contratosRepositoryProvider
+            .overrideWithValue(ContratosRepository(demoMode: false, dio: dio)),
+        contratoOptionsProvider(UserRole.administrador)
+            .overrideWith((_) async => (
+                  clients: [(id: 'cliente', name: 'Cliente sintético')],
+                  advisors: [(id: 'asesor', name: 'Asesor sintético')],
+                  services: [
+                    ServicioModel.fromJson(
+                        {'id': 90, 'nombre': 'APD', 'codigo_folio': 'APD'})
+                  ],
+                  states: <({int id, String name})>[],
+                  saleTypes: [(id: 1, name: 'Cambaceo')],
+                  advisorMessage: null,
+                  documentsReady: false,
+                )),
+      ], child: MaterialApp.router(routerConfig: router)));
+      await tester.pumpAndSettle();
+      Finder input(String label) => find.byWidgetPredicate(
+          (w) => w is InputDecorator && w.decoration.labelText == label);
+      Future<void> select(String label, String value) async {
+        await tester.ensureVisible(input(label));
+        await tester.tap(input(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(value).last);
+        await tester.pumpAndSettle();
+      }
+
+      await select('Cliente', 'Cliente sintético');
+      await select('Asesor', 'Asesor sintético');
+      await select('Tipo de servicio', 'APD');
+      await select('Tipo de venta', 'Cambaceo');
+      final create = find.widgetWithText(FilledButton, 'Crear contrato');
+      await tester.ensureVisible(create);
+      final action = tester.widget<FilledButton>(create).onPressed!;
+      action();
+      action();
+      await tester.pumpAndSettle();
+      expect(posts, hasLength(1));
+      expect(posts.single['cliente_id'], 'cliente');
+      expect(posts.single.containsKey('folio'), isFalse);
+      final snackbar = find.descendant(
+          of: find.byType(SnackBar), matching: find.byType(Text));
+      final message =
+          tester.widgetList<Text>(snackbar).map((w) => w.data).join();
+      if (status == 'creado') {
+        expect(find.text('Detalle $id'), findsOneWidget, reason: message);
+        expect(finishList, isNotNull);
+        finishList!();
+        await tester.pumpAndSettle();
+      } else {
+        expect(router.routerDelegate.currentConfiguration.uri.path,
+            '/contratos/nuevo');
+        expect(
+            find.textContaining(status == 'timeout'
+                ? 'No se pudo confirmar el alta'
+                : 'ya tiene un contrato activo'),
+            findsOneWidget,
+            reason: message);
+        expect(tester.widget<FilledButton>(create).onPressed,
+            status == 'timeout' ? isNull : isNotNull);
+      }
+      expect(tester.takeException(), isNull);
+    }, tags: 'api-mode');
+  }
   for (final scenario in [
     for (final code in ['APD', 'M10', 'M40', 'M40R'])
       for (final ready in [false, true]) (code: code, ready: ready)

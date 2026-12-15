@@ -1,10 +1,12 @@
 import 'package:decimal/decimal.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/network/api_error_model.dart';
 import '../../../../core/network/finanzas_api.dart';
 import '../../../../core/utils/financial_date_format.dart';
 import '../../../../core/utils/money_formatter.dart';
@@ -32,8 +34,9 @@ class PrenominaPreparacionPage extends ConsumerStatefulWidget {
 
 class _PrenominaPreparacionPageState
     extends ConsumerState<PrenominaPreparacionPage> {
+  static const _demoStates = ['En preparación', 'Preparada'];
   bool _generating = false;
-  Map<String, dynamic>? _preview;
+  ({PrenominaCutModel cut, List<PrenominaModel> items})? _preview;
   List<Map<String, dynamic>> _states = [];
   String? _loadError;
   @override
@@ -43,25 +46,103 @@ class _PrenominaPreparacionPageState
   }
 
   Future<void> _loadReal() async {
+    if (_loadError != null) setState(() => _loadError = null);
     try {
       final api = ref.read(finanzasApiProvider);
       final preview = await api
           .detail('/finanzas/cortes/${widget.cutId}/prenomina/preparacion');
+      if (!mounted) return;
+      final parsedPreview = _parsePreview(preview);
       final states = await api.list('/finanzas/catalogos/estados-prenomina');
       if (mounted) {
         setState(() {
-          _preview = preview;
+          _preview = parsedPreview;
           _states = states;
           _selectedState = '';
         });
       }
-    } catch (e) {
-      if (mounted) setState(() => _loadError = e.toString());
+    } catch (error) {
+      if (mounted) setState(() => _loadError = _preparationMessage(error));
     }
   }
 
+  String _preparationMessage(Object error) {
+    if (error is FormatException || error is TypeError) {
+      return 'La respuesta de prenómina está incompleta.';
+    }
+    if (error is DioException) {
+      switch (error.response?.statusCode) {
+        case 404:
+          return 'No se encontró el corte. Vuelve al listado de prenómina.';
+        case 409:
+          return 'El corte ya tiene una prenómina. Consulta el listado.';
+      }
+    }
+    return ApiErrorModel.fromObject(error).message;
+  }
+
+  ({PrenominaCutModel cut, List<PrenominaModel> items}) _parsePreview(
+      Map<String, dynamic> preview) {
+    final rawCut = apiMap(preview['corte']);
+    final groups = preview['por_receptor'];
+    final movements = preview['movimientos'];
+    final operations = preview['comisiones_elegibles'];
+    if (rawCut.isEmpty ||
+        groups is! List ||
+        movements is! List ||
+        operations is! int) {
+      throw const FormatException('Vista previa de prenómina incompleta');
+    }
+    final cut = PrenominaCutModel(
+      id: widget.cutId,
+      name: apiText(rawCut['numero_corte']),
+      period: FinancialDateFormat.cutPeriod(
+          rawCut['fecha_inicio'], rawCut['fecha_fin']),
+      status: apiText(rawCut['estado']),
+      people: groups.length,
+      operations: operations,
+      total: Decimal.parse(apiText(preview['total_referencial'])),
+      generated: false,
+    );
+    final movementRows = movements.map(apiMap).toList();
+    final items = groups.map((raw) {
+      final group = apiMap(raw);
+      return PrenominaModel(
+        id: '',
+        cutId: cut.id,
+        cutName: cut.name,
+        period: cut.period,
+        recipientId: apiText(
+            group['receptor_dispersion_id'] ?? group['beneficiario_id']),
+        recipient: group['destino'] == 'Referidor'
+            ? 'Referidor (concepto general)'
+            : apiText(group['receptor']),
+        position: apiText(group['destino']),
+        status: 'Pendiente de generar',
+        backendTotal: Decimal.parse(apiText(group['monto_referencial'])),
+        movements: movementRows
+            .where((m) =>
+                m['concepto'] == group['destino'] &&
+                m['receptor'] == group['receptor'])
+            .map((m) => PrenominaMovementModel(
+                  id: apiText(m['comision_id']),
+                  payment: apiText(apiMap(m['pago'])['id']),
+                  contract: '',
+                  saleType: apiText(m['concepto']),
+                  percentage: Decimal.parse(apiText(m['porcentaje_aplicado'])),
+                  baseAmount: Decimal.parse(apiText(m['monto_base'])),
+                  commissionAmount:
+                      Decimal.parse(apiText(m['monto_referencial'])),
+                  status: 'Elegible',
+                ))
+            .toList(),
+      );
+    }).toList();
+    return (cut: cut, items: items);
+  }
+
   final _observations = TextEditingController();
-  String _selectedState = 'En preparación';
+  String _selectedState = _demoStates.first;
 
   @override
   void dispose() {
@@ -75,34 +156,25 @@ class _PrenominaPreparacionPageState
       return AppStatePanel(
           icon: Icons.error_outline,
           title: 'No se pudo preparar',
-          message: _loadError!);
+          message: _loadError!,
+          action: TextButton(
+              onPressed: _loadReal, child: const Text('Reintentar')));
     }
     if (!AppEnv.demoMode && _preview == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    final rawCut = apiMap(_preview?['corte']);
-    final cutMatches = AppEnv.demoMode
-        ? PrenominaDemoFixtures.cuts.where((cut) => cut.id == widget.cutId)
-        : [
-            PrenominaCutModel(
-                id: widget.cutId,
-                name: apiText(rawCut['numero_corte']),
-                period: FinancialDateFormat.cutPeriod(
-                    rawCut['fecha_inicio'], rawCut['fecha_fin']),
-                status: apiText(rawCut['estado']),
-                people: (_preview!['por_receptor'] as List).length,
-                operations: _preview!['comisiones_elegibles'] as int,
-                total: Decimal.parse(apiText(_preview!['total_referencial'])),
-                generated: false)
-          ];
-    if (cutMatches.isEmpty) {
+    final cut = AppEnv.demoMode
+        ? PrenominaDemoFixtures.cuts
+            .where((cut) => cut.id == widget.cutId)
+            .firstOrNull
+        : _preview?.cut;
+    if (cut == null) {
       return const AppStatePanel(
         icon: Icons.search_off_outlined,
         title: 'No se encontró el corte',
         message: 'Vuelve al listado de prenómina.',
       );
     }
-    final cut = cutMatches.first;
     final state = ref.watch(prenominaControllerProvider);
     return state.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -121,45 +193,12 @@ class _PrenominaPreparacionPageState
         }
         final items = AppEnv.demoMode
             ? ref.read(prenominaControllerProvider.notifier).forCut(cut.id)
-            : (_preview!['por_receptor'] as List).map((raw) {
-                final group = apiMap(raw);
-                return PrenominaModel(
-                    id: '',
-                    cutId: widget.cutId,
-                    cutName: cut.name,
-                    period: cut.period,
-                    recipientId: apiText(group['receptor_dispersion_id'] ??
-                        group['beneficiario_id']),
-                    recipient: group['destino'] == 'Referidor'
-                        ? 'Referidor (concepto general)'
-                        : apiText(group['receptor']),
-                    position: apiText(group['destino']),
-                    status: 'Pendiente de generar',
-                    backendTotal:
-                        Decimal.parse(apiText(group['monto_referencial'])),
-                    movements: (_preview!['movimientos'] as List)
-                        .map(apiMap)
-                        .where((m) =>
-                            m['concepto'] == group['destino'] &&
-                            m['receptor'] == group['receptor'])
-                        .map((m) => PrenominaMovementModel(
-                            id: apiText(m['comision_id']),
-                            payment: apiText(apiMap(m['pago'])['id']),
-                            contract: '',
-                            saleType: apiText(m['concepto']),
-                            percentage: Decimal.parse(
-                                apiText(m['porcentaje_aplicado'])),
-                            baseAmount: Decimal.parse(apiText(m['monto_base'])),
-                            commissionAmount:
-                                Decimal.parse(apiText(m['monto_referencial'])),
-                            status: 'Elegible'))
-                        .toList());
-              }).toList();
+            : _preview!.items;
         final generated = items.isNotEmpty &&
             items.every((item) => item.status == 'Preparada');
         final total = AppEnv.demoMode
             ? items.fold(Decimal.zero, (sum, item) => sum + item.total)
-            : Decimal.parse(apiText(_preview!['total_referencial']));
+            : cut.total;
         return SingleChildScrollView(
           padding: const EdgeInsets.all(AppTheme.space6),
           child:
@@ -227,11 +266,11 @@ class _PrenominaPreparacionPageState
     );
   }
 
-  Widget _reviewPanel(List<PrenominaModel> items) => Container(
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
+  Widget _reviewPanel(List<PrenominaModel> items) => Material(
+        color: AppTheme.surface,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppTheme.radius),
-          border: Border.all(color: AppTheme.line),
+          side: const BorderSide(color: AppTheme.line),
         ),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -286,7 +325,7 @@ class _PrenominaPreparacionPageState
             initialValue: _selectedState.isEmpty ? null : _selectedState,
             decoration: const InputDecoration(labelText: 'Estado de ejemplo'),
             items: (AppEnv.demoMode
-                    ? const ['En preparacion', 'Preparada']
+                    ? _demoStates
                     : _states.map((s) => apiText(s['id'])).toList())
                 .map((value) => DropdownMenuItem(
                     value: value,

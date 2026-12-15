@@ -142,9 +142,9 @@ void main() {
     expect(find.text('Calendario de mensualidades'), findsOneWidget);
     expect(find.text('Diciembre 2026'), findsOneWidget);
     expect(find.text('Sin período registrado'), findsOneWidget);
-    expect(find.text('Pago n.º 1'), findsOneWidget);
-    expect(find.text('Pago n.º 2'), findsOneWidget);
-    expect(find.text('Pago n.º 3'), findsNothing);
+    expect(find.text('Mensualidad 1 de 99'), findsOneWidget);
+    expect(find.text('Mensualidad 2 de 99'), findsOneWidget);
+    expect(find.text('Mensualidad 3 de 99'), findsNothing);
     expect(find.text('Sin confirmar'), findsOneWidget);
     expect(find.text('Cubierto'), findsOneWidget);
     expect(tester.takeException(), isNull);

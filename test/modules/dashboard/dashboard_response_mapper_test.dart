@@ -107,7 +107,8 @@ void main() {
     expect(item.dueDate, DateTime.utc(2026, 12, 4));
     expect(item.client, 'Cliente API');
     expect(item.service, 'Modalidad 40');
-    expect(item.description, 'Mensualidad · 7 de 12 · M40202600001');
+    expect(item.description, 'Mensualidad 7 de 12 · M40202600001');
+    expect(item.contractId, upcomingContractId);
     expect(item.amount, Decimal.parse('10000.55'));
     expect(real.metrics[1].detail,
         '42 pagos pendientes'); // Not the paginated list length.
