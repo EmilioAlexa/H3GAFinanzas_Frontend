@@ -6,6 +6,7 @@ import '../../../../core/utils/numeric_input.dart';
 import '../../models/contract_state_change.dart';
 import '../../repositories/contratos_repository.dart';
 import '../presentation/contractual_calendar.dart';
+import 'contract_period_field.dart';
 
 final contractCorrectionOptionsProvider = FutureProvider.autoDispose
     .family<Map<String, dynamic>?, String>((ref, id) =>
@@ -21,6 +22,7 @@ class ContractCorrectionDraft extends ChangeNotifier {
   bool? indefinite;
   int? sale;
   bool manualEnd = false;
+  int revision = 0;
   Map<String, Object?>? _request;
   String? _fingerprint;
   void initialize(Map<String, dynamic> options, {bool force = false}) {
@@ -30,6 +32,7 @@ class ContractCorrectionDraft extends ChangeNotifier {
       return;
     }
     snapshot = options;
+    revision++;
     initial = Map<String, Object?>.from(options['valores'] as Map);
     salary.text = initial['salario_diario']?.toString() ?? '';
     monthly.text = initial['monto_mensual']?.toString() ?? '';
@@ -224,23 +227,13 @@ class ContractCorrectionFields extends ConsumerWidget {
                   draft.salary, 8),
             if (term) ...[
               amount('monto_mensual', 'Monto mensual', draft.monthly, 10),
-              DropdownButtonFormField<String>(
-                  key: const Key('correction-period'),
-                  initialValue: draft.period,
-                  isExpanded: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Periodo contratado'),
-                  items: {
-                    '6 meses',
-                    '12 meses',
-                    '24 meses',
-                    'Indefinido',
-                    if (draft.period != null) draft.period!
-                  }
-                      .map((p) => DropdownMenuItem(value: p, child: Text(p)))
-                      .toList(),
-                  onChanged:
-                      enabled('periodo_contrato') ? draft.setPeriod : null),
+              ContractPeriodField(
+                inputKey: const Key('correction-period'),
+                key: ValueKey(draft.revision),
+                period: draft.period,
+                start: DateTime.tryParse(draft.start ?? '') ?? DateTime.now(),
+                onChanged: enabled('periodo_contrato') ? draft.setPeriod : null,
+              ),
               dateField('fecha_termino_estimada', 'Fecha de término estimada',
                   draft.end),
             ],

@@ -306,14 +306,29 @@ Future<void> main() async {
     expect(api.notesRequests, hasLength(1));
     expect(api.correctionRequests, isEmpty);
   }, tags: 'api-mode');
+  testWidgets('authorized correction submits custom months', (tester) async {
+    final api = _Api()..corrections = true;
+    await _mount(tester, api);
+    final months = find.byKey(const Key('correction-period'));
+    await tester.ensureVisible(months);
+    await tester.enterText(months, '16');
+    await tester.pumpAndSettle();
+    final reason = find.byKey(const Key('correction-reason'));
+    await tester.ensureVisible(reason);
+    await tester.enterText(reason, 'Corregir plazo');
+    await _save(tester, false);
+    final payload = api.correctionRequests.single.data as Map;
+    expect(payload['periodo_contrato'], '16 meses');
+    expect(payload['fecha_termino_estimada'], isNotNull);
+    expect(tester.takeException(), isNull);
+  }, tags: 'api-mode');
   testWidgets('indefinite period derives dates without sending null',
       (tester) async {
     final api = _Api()..corrections = true;
     await _mount(tester, api);
-    await tester.ensureVisible(find.byKey(const Key('correction-period')));
-    await tester.tap(find.byKey(const Key('correction-period')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Indefinido').last);
+    final indefinite = find.widgetWithText(CheckboxListTile, 'Indefinido');
+    await tester.ensureVisible(indefinite);
+    await tester.tap(indefinite);
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const Key('correction-reason')), 'Periodo equivocado');

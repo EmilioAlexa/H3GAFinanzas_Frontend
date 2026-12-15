@@ -47,10 +47,13 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
   String _normalize(String value) =>
       value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
-  Set<String> _states(CommissionPaymentModel payment) => payment.snapshot
-      .map((line) => line.status)
-      .where((name) => name.isNotEmpty)
-      .toSet();
+  Set<String> _states(CommissionPaymentModel payment) =>
+      payment.snapshot.isEmpty
+          ? {'Pendiente de configurar'}
+          : payment.snapshot
+              .map((line) => line.status)
+              .where((name) => name.isNotEmpty)
+              .toSet();
 
   @override
   void dispose() {
@@ -196,7 +199,7 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
                   AppMetricCard(
                       label: 'Pagos del conjunto',
                       value: MoneyFormatter.format(paidTotal),
-                      detail: '${payments.length} pagos con snapshot',
+                      detail: '${payments.length} pagos consultados',
                       icon: Icons.bar_chart_outlined),
                   AppMetricCard(
                       label: 'Comisiones asignadas',
@@ -489,7 +492,7 @@ class _ComisionesPageState extends ConsumerState<ComisionesPage> {
 
   Widget _statusBadge(CommissionPaymentModel payment) {
     final states = _states(payment);
-    if (states.isEmpty) return const AppBadge(label: 'No registrado');
+    if (states.isEmpty) return const AppBadge(label: 'Pendiente de configurar');
     return Wrap(
       spacing: AppTheme.space1,
       runSpacing: AppTheme.space1,

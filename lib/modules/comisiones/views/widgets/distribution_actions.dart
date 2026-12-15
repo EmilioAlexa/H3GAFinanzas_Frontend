@@ -27,7 +27,10 @@ final _attemptsProvider =
     Provider((ref) => <(String, String), _TransferAttempt>{});
 
 class DistributionPreview {
-  DistributionPreview(this.lines, this.maxBytes, this.version);
+  DistributionPreview(this.lines, this.maxBytes, this.version,
+      {this.needsConfiguration = false});
+
+  final bool needsConfiguration;
 
   final List<DistributionLine> lines;
   final int? maxBytes;
@@ -47,7 +50,8 @@ class DistributionPreview {
     return DistributionPreview(
         rows.map((value) => DistributionLine(apiMap(value))).toList(),
         limit is int && limit > 0 ? limit : null,
-        data['version_distribucion'] as String?);
+        data['version_distribucion'] as String?,
+        needsConfiguration: data['requiere_configuracion'] == true);
   }
 
   DistributionLine? line(String id) =>

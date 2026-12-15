@@ -26,6 +26,7 @@ import '../../models/servicio_model.dart';
 import '../../repositories/contratos_repository.dart';
 import '../presentation/contractual_calendar.dart';
 import '../widgets/contract_edit_fields.dart';
+import '../widgets/contract_period_field.dart';
 
 const _demoClients = <({String id, String name})>[
   (id: 'demo-client-1', name: 'Elena Robles Vargas'),
@@ -74,6 +75,9 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
 
   bool _saving = false;
   bool _documentsReady = false;
+  bool _idempotencyReady = false;
+  Map<String, dynamic>? _pendingContract;
+  String? _pendingActorId;
 
   String? _selectedClientId = AppEnv.demoMode ? _demoClients.first.id : null;
 
@@ -109,7 +113,6 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
       : null;
 
   void _syncEstimatedTerm() {
-    if (AppEnv.demoMode) return;
     if (!_hasContractualTerm) {
       _estimatedEndDate = null;
       _manualEndDate = false;
@@ -187,6 +190,7 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
 
             _saleTypes = data.saleTypes;
             _documentsReady = data.documentsReady;
+            _idempotencyReady = data.idempotencyReady;
             if (!_saleTypes.any((e) => e.id == _saleTypeId)) _saleTypeId = null;
 
             if (!_clients.any((e) => e.id == _selectedClientId)) {
@@ -347,39 +351,46 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 980;
 
-                final main = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: editing
-                      ? [
-                          _sectionCard(
-                            number: '1',
-                            title: 'Edición contractual',
-                            description:
-                                'Revisa los campos disponibles antes de guardar.',
-                            child: ContractEditFields(
-                                session: _editSession!,
-                                role: session.role,
-                                minLines: 5,
-                                maxLines: 8,
-                                hintText:
-                                    'Agrega condiciones o acuerdos relevantes...'),
-                          ),
-                        ]
-                      : [
-                          _clientServiceSection(
-                            session,
-                            isAdvisor: isAdvisor,
-                            options: options,
-                          ),
-                          const SizedBox(height: AppTheme.space4),
-                          _generalDataSection(selectedDate),
-                          const SizedBox(height: AppTheme.space4),
-                          _serviceConditionsSection(),
-                          const SizedBox(height: AppTheme.space4),
-                          AbsorbPointer(
-                              absorbing: !AppEnv.demoMode && !_documentsReady,
-                              child: _documentationSection()),
-                        ],
+                final main = ExcludeFocus(
+                  excluding: _saving || _creationUnconfirmed,
+                  child: AbsorbPointer(
+                    absorbing: _saving || _creationUnconfirmed,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: editing
+                          ? [
+                              _sectionCard(
+                                number: '1',
+                                title: 'Edición contractual',
+                                description:
+                                    'Revisa los campos disponibles antes de guardar.',
+                                child: ContractEditFields(
+                                    session: _editSession!,
+                                    role: session.role,
+                                    minLines: 5,
+                                    maxLines: 8,
+                                    hintText:
+                                        'Agrega condiciones o acuerdos relevantes...'),
+                              ),
+                            ]
+                          : [
+                              _clientServiceSection(
+                                session,
+                                isAdvisor: isAdvisor,
+                                options: options,
+                              ),
+                              const SizedBox(height: AppTheme.space4),
+                              _generalDataSection(selectedDate),
+                              const SizedBox(height: AppTheme.space4),
+                              _serviceConditionsSection(),
+                              const SizedBox(height: AppTheme.space4),
+                              AbsorbPointer(
+                                  absorbing:
+                                      !AppEnv.demoMode && !_documentsReady,
+                                  child: _documentationSection()),
+                            ],
+                    ),
+                  ),
                 );
 
                 final summary = _summaryCard(
@@ -602,25 +613,21 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
               ),
             )),
           if (_hasContractualTerm) ...[
-            _ContractGridItem(_dropdown<String>(
-              label: 'Periodo contratado',
-              value: _contractPeriod,
-              values: const [
-                ('6 meses', '6 meses'),
-                ('12 meses', '12 meses'),
-                ('24 meses', '24 meses'),
-                ('Indefinido', 'Indefinido'),
-              ],
+            _ContractGridItem(ContractPeriodField(
+              key: ValueKey(_selectedServiceId),
+              period: _contractPeriod,
+              start: _selectedDate ?? DateTime.now(),
               onChanged: (value) => setState(() {
-                _contractPeriod = value ?? _contractPeriod;
+                _contractPeriod = value;
+                if (value == 'Indefinido' || _minimumEndDate == null) {
+                  _manualEndDate = false;
+                }
                 _syncEstimatedTerm();
               }),
             )),
             _ContractGridItem(_dateField(
               label: 'Fecha de término estimada',
-              value: AppEnv.demoMode
-                  ? _estimatedEndDate ?? _defaultEndDate
-                  : _estimatedEndDate,
+              value: _estimatedEndDate,
               onChanged: (value) => setState(() {
                 _estimatedEndDate = value;
                 _manualEndDate = value != null;
@@ -824,15 +831,20 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
           const SizedBox(height: AppTheme.space4),
           FilledButton(
             onPressed: saving ||
-                    _creationUnconfirmed ||
+                    (_creationUnconfirmed && _pendingContract == null) ||
                     (!AppEnv.demoMode &&
                         !editing &&
+                        _pendingContract == null &&
                         (!_optionsAvailable ||
                             _services.isEmpty ||
                             _clients.isEmpty))
                 ? null
                 : () => _save(session, existing),
-            child: Text(editing ? 'Guardar cambios' : 'Crear contrato'),
+            child: Text(editing
+                ? 'Guardar cambios'
+                : _creationUnconfirmed && _pendingContract != null
+                    ? 'Recuperar alta'
+                    : 'Crear contrato'),
           ),
           TextButton(
             onPressed: saving
@@ -1111,10 +1123,12 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
     ContratoModel? existing,
   ) async {
     if (_saving ||
-        _creationUnconfirmed ||
-        !(_formKey.currentState?.validate() ?? false)) {
+        (_creationUnconfirmed && _pendingContract == null) ||
+        (_pendingContract == null &&
+            !(_formKey.currentState?.validate() ?? false))) {
       return;
     }
+    if (_pendingContract != null && _pendingActorId != session.id) return;
     if (existing != null) {
       setState(() => _saving = true);
       try {
@@ -1133,28 +1147,37 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
         final controller =
             ref.read(contratosControllerProvider(session.role).notifier);
 
-        final contract = await controller.create({
-          'cliente_id': _selectedClientId,
-          'servicio_id': _selectedServiceId,
-          if (session.role != UserRole.asesor) 'asesor_id': _selectedAdvisorId,
-          'fecha_contrato':
-              DateFormat('yyyy-MM-dd').format(_selectedDate ?? DateTime.now()),
-          if (_selectedService?.clave == 'apd' && _saleTypeId != null)
-            'tipo_venta_id': _saleTypeId,
-          'observaciones': _nullable(_observationsController.text),
-          if (['m40', 'm40-retroactiva'].contains(_selectedService?.clave) &&
-              _dailySalaryController.text.trim().isNotEmpty)
-            'salario_diario': _dailySalaryController.text.trim(),
-          if (['m10', 'm40'].contains(_selectedService?.clave)) ...{
-            if (_monthlyAmountController.text.trim().isNotEmpty)
-              'monto_mensual': _monthlyAmountController.text.trim(),
-            'periodo_contrato': _contractPeriod,
-            'plazo_indefinido': _contractPeriod == 'Indefinido',
-            if (_estimatedEndDate != null)
-              'fecha_termino_estimada':
-                  DateFormat('yyyy-MM-dd').format(_estimatedEndDate!),
-          },
-        });
+        final payload = _pendingContract ??
+            <String, dynamic>{
+              if (_idempotencyReady) 'solicitud_id': newContractRequestId(),
+              'cliente_id': _selectedClientId,
+              'servicio_id': _selectedServiceId,
+              if (session.role != UserRole.asesor)
+                'asesor_id': _selectedAdvisorId,
+              'fecha_contrato': DateFormat('yyyy-MM-dd')
+                  .format(_selectedDate ?? DateTime.now()),
+              if (_selectedService?.clave == 'apd' && _saleTypeId != null)
+                'tipo_venta_id': _saleTypeId,
+              'observaciones': _nullable(_observationsController.text),
+              if (['m40', 'm40-retroactiva']
+                      .contains(_selectedService?.clave) &&
+                  _dailySalaryController.text.trim().isNotEmpty)
+                'salario_diario': _dailySalaryController.text.trim(),
+              if (['m10', 'm40'].contains(_selectedService?.clave)) ...{
+                if (_monthlyAmountController.text.trim().isNotEmpty)
+                  'monto_mensual': _monthlyAmountController.text.trim(),
+                'periodo_contrato': _contractPeriod,
+                'plazo_indefinido': _contractPeriod == 'Indefinido',
+                if (_estimatedEndDate != null)
+                  'fecha_termino_estimada':
+                      DateFormat('yyyy-MM-dd').format(_estimatedEndDate!),
+              },
+            };
+        if (payload.containsKey('solicitud_id')) {
+          _pendingContract = payload;
+          _pendingActorId = session.id;
+        }
+        final contract = await controller.create(payload);
 
         if (!mounted) return;
         if (_documents.isNotEmpty) {
@@ -1181,10 +1204,17 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
               error is DioException ? error.response?.statusCode : null;
           _creationUnconfirmed = error is FormatException ||
               error is TypeError ||
-              error is DioException && (status == null || status >= 500);
+              error is DioException &&
+                  (status == null || status == 408 || status >= 500);
+          if (!_creationUnconfirmed) {
+            _pendingContract = null;
+            _pendingActorId = null;
+          }
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text(_creationUnconfirmed
-                  ? 'No se pudo confirmar el alta. Consulta Contratos antes de volver a registrarlo.'
+                  ? _pendingContract == null
+                      ? 'No se pudo confirmar el alta. Consulta Contratos antes de volver a registrarlo.'
+                      : 'No se pudo confirmar el alta. Recupera la misma solicitud para continuar.'
                   : _creationError(error))));
         }
       } finally {
@@ -1222,6 +1252,10 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
       advisorId: advisor?.id,
       advisorName: advisor?.name,
       documentos: List.unmodifiable(_documents),
+      periodoContrato: _hasContractualTerm ? _contractPeriod : null,
+      fechaTerminoEstimada: _estimatedEndDate,
+      plazoIndefinido:
+          _hasContractualTerm ? _contractPeriod == 'Indefinido' : null,
     );
 
     context.go('/contratos/${contract.id}');
@@ -1232,12 +1266,6 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
         'Anual' || 'Único' => 1,
         _ => 12,
       };
-
-  DateTime get _defaultEndDate {
-    final date = _selectedDate ?? DateTime.now();
-
-    return DateTime(date.year + 1, date.month, date.day);
-  }
 
   ({String id, String name})? get _selectedClient {
     for (final client in _clients) {

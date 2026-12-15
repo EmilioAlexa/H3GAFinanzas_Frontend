@@ -7,24 +7,38 @@ class ContractDocument {
         name = row['nombre_original'] as String,
         mime = row['mime_type'] as String,
         size = row['tamano_bytes'] as int,
-        date = DateTime.parse(row['creado_en'] as String);
+        date = DateTime.parse(row['creado_en'] as String),
+        active = row['vigente'] != false,
+        canRetire = row['puede_eliminar'] == true,
+        canRetryDeletion = row['puede_reintentar_eliminacion'] == true,
+        deletion = row['eliminacion'] as String?,
+        protectionReason = row['motivo_proteccion'] as String?,
+        retirement = row['retiro'] as Map?;
   final String id, name, mime;
   final int size;
   final DateTime date;
+  final bool active, canRetire;
+  final bool canRetryDeletion;
+  final String? deletion;
+  final String? protectionReason;
+  final Map<dynamic, dynamic>? retirement;
 }
 
 class PendingContractDocument {
-  PendingContractDocument(this.file) : requestId = _uuid();
+  PendingContractDocument(this.file, {this.replacedId, this.reason})
+      : requestId = newContractRequestId();
   final SelectedFile file;
   final String requestId;
-  static String _uuid() {
-    final r = Random.secure();
-    final b = List.generate(16, (_) => r.nextInt(256));
-    b[6] = (b[6] & 15) | 64;
-    b[8] = (b[8] & 63) | 128;
-    final s = b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
-    return '${s.substring(0, 8)}-${s.substring(8, 12)}-${s.substring(12, 16)}-${s.substring(16, 20)}-${s.substring(20)}';
-  }
+  final String? replacedId, reason;
+}
+
+String newContractRequestId() {
+  final r = Random.secure();
+  final b = List.generate(16, (_) => r.nextInt(256));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  final s = b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+  return '${s.substring(0, 8)}-${s.substring(8, 12)}-${s.substring(12, 16)}-${s.substring(16, 20)}-${s.substring(20)}';
 }
 
 String contractFileMime(SelectedFile file) {

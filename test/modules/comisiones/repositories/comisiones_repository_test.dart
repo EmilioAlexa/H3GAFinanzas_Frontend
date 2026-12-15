@@ -7,6 +7,40 @@ import 'package:h3ga_finanzas/modules/comisiones/repositories/comisiones_reposit
 import 'package:h3ga_finanzas/modules/comisiones/utils/configuration_history.dart';
 
 void main() {
+  test(
+      'loads a validated payment pending configuration without inventing commission lines',
+      () async {
+    final dio = Dio()
+      ..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+        final pending =
+            request.path == '/finanzas/comisiones/pagos-sin-distribucion';
+        handler.resolve(Response(requestOptions: request, data: {
+          'data': [
+            if (pending)
+              {
+                'id': 'pending-payment',
+                'monto': '35.50',
+                'contratos': {
+                  'id': 'contract',
+                  'folio': 'FOLIO-M10',
+                  'servicios': {'codigo_folio': 'M10'}
+                },
+              },
+          ],
+          'total': pending ? 1 : 0,
+        }));
+      }));
+    final repo = ComisionesRepository(api: FinanzasApi(dio));
+    await repo.loadReal(UserRole.administradorFinanciero);
+    final payment =
+        repo.findPayment('pending-payment', UserRole.administradorFinanciero)!;
+    expect(payment.snapshot, isEmpty);
+    expect(payment.paymentAmount, Decimal.parse('35.50'));
+    expect(payment.contractId, 'contract');
+    await repo.loadReal(UserRole.asesor);
+    expect(repo.findPayment('pending-payment', UserRole.asesor), isNull);
+  });
+
   test('maps payment source relations and leaves absent values absent',
       () async {
     final requests = <String>[];

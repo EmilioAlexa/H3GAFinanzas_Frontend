@@ -82,7 +82,9 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
     final canAdminReview =
         session.role == UserRole.administrador && (initial || awaitingAdmin);
     final canReview = canFinancialReview || canAdminReview;
-    final selectedEvidence = _selectedEvidence(payment.evidencias);
+    final availableEvidence =
+        payment.evidencias.where((file) => file.deletion == null).toList();
+    final selectedEvidence = _selectedEvidence(availableEvidence);
     final expanded = Responsive.of(context) == WindowSizeClass.expandido;
 
     final informationColumn = Column(
@@ -133,14 +135,14 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
               children: [
                 Expanded(
                   flex: 6,
-                  child: _evidencePreview(payment.evidencias, selectedEvidence),
+                  child: _evidencePreview(availableEvidence, selectedEvidence),
                 ),
                 const SizedBox(width: AppTheme.space4),
                 Expanded(flex: 4, child: informationColumn),
               ],
             )
           else ...[
-            _evidencePreview(payment.evidencias, selectedEvidence),
+            _evidencePreview(availableEvidence, selectedEvidence),
             const SizedBox(height: AppTheme.space4),
             informationColumn,
           ],
@@ -296,7 +298,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
             Padding(
               padding: const EdgeInsets.all(AppTheme.space3),
               child: Text(
-                '${evidence.mimeType} · ${_size(evidence.sizeBytes)} · ${evidence.vigente ? 'Vigente' : 'Sustituida (histórica)'}',
+                '${evidence.mimeType} · ${_size(evidence.sizeBytes)} · ${evidence.vigente ? 'Vigente' : evidence.retiredReason == null ? 'Sustituida (histórica)' : 'Retirada (histórica)'}',
                 style: const TextStyle(color: AppTheme.muted, fontSize: 12),
               ),
             ),

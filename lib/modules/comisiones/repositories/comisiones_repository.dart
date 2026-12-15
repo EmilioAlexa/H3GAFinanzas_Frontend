@@ -1,4 +1,5 @@
 import 'package:decimal/decimal.dart';
+import 'package:dio/dio.dart';
 
 import '../../../core/network/finanzas_api.dart';
 import '../../auth/models/user_role_model.dart';
@@ -32,13 +33,25 @@ class ComisionesRepository {
     for (final row in rows) {
       groups.putIfAbsent(apiText(row['pago_id']), () => []).add(row);
     }
+    final pending = <Map<String, dynamic>>[];
+    if (role != UserRole.asesor) {
+      try {
+        pending.addAll(
+            await api!.list('/finanzas/comisiones/pagos-sin-distribucion'));
+      } on DioException catch (error) {
+        if (error.response?.statusCode != 404) rethrow;
+      }
+    }
     final payments = <CommissionPaymentModel>[];
-    for (final entry in groups.entries) {
-      final row = entry.value.first;
-      final payment = apiMap(row['pagos']);
+    for (final (payment, lines) in [
+      for (final lines in groups.values) (apiMap(lines.first['pagos']), lines),
+      for (final payment in pending)
+        if (!groups.containsKey(apiText(payment['id'])))
+          (payment, <Map<String, dynamic>>[]),
+    ]) {
       final contract = apiMap(payment['contratos']);
       payments.add(CommissionPaymentModel(
-        id: entry.key,
+        id: apiText(lines.isEmpty ? payment['id'] : lines.first['pago_id']),
         paymentFolio: apiText(payment['folio_recibo']),
         paymentReference: apiText(payment['referencia_pago']),
         serviceCode: apiText(apiMap(contract['servicios'])['codigo_folio']),
@@ -47,7 +60,8 @@ class ComisionesRepository {
         clientName: _personName(contract['clientes']),
         serviceName: apiText(apiMap(contract['servicios'])['nombre']),
         advisorName: _personName(contract['usuarios']),
-        paymentAmount: Decimal.parse(apiText(row['monto_base'])),
+        paymentAmount: Decimal.parse(apiText(
+            lines.isEmpty ? payment['monto'] : lines.first['monto_base'])),
         paymentDate: DateTime.tryParse(apiText(payment['fecha_pago'])),
         scheduledPaymentNumber:
             apiMap(payment['pagos_programados'])['numero_pago'] as int?,
@@ -56,7 +70,7 @@ class ComisionesRepository {
         assignedToCurrentAdvisor: role == UserRole.asesor,
         configuration: const [],
         configurationHistory: const [],
-        snapshot: entry.value
+        snapshot: lines
             .map((r) => CommissionSnapshotModel(
                   id: apiText(r['id']),
                   conceptId: r['concepto_id'] as int,

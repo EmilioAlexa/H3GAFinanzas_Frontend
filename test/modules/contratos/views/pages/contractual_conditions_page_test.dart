@@ -125,7 +125,7 @@ Future<void> main() async {
       }
       if (['M10', 'M40'].contains(before)) {
         await tester.enterText(_textField('Monto mensual'), 'invalid');
-        await _select(tester, 'Periodo contratado', '6 meses');
+        await tester.enterText(_textField('Duración (meses)'), '6');
       }
       if (before == 'APD') await _select(tester, 'Tipo de venta', 'Marketing');
       await _select(tester, 'Tipo de servicio', after);
@@ -252,9 +252,11 @@ Future<void> main() async {
         minimum: DateTime(2028, 1, 14));
     await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 20));
     expect(find.text('15/02/2028'), findsWidgets);
-    await _select(tester, 'Periodo contratado', '24 meses');
+    await tester.enterText(_textField('Duración (meses)'), '24');
+    await tester.pumpAndSettle();
     expect(find.text('19/01/2029'), findsWidgets);
-    await _select(tester, 'Periodo contratado', 'Indefinido');
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Indefinido'));
+    await tester.pumpAndSettle();
     expect(find.text('19/01/2029'), findsNothing);
     await _pickDate(tester, 'Fecha de término estimada', DateTime(2029, 1, 30),
         minimum: DateTime(2027, 1, 20));
@@ -268,6 +270,99 @@ Future<void> main() async {
     expect(api.payload!['fecha_termino_estimada'], '2029-01-30');
     expect(tester.takeException(), isNull);
   }, tags: 'api-mode');
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('duration stepper validates and saves on $platform',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final api = _Api();
+        await _mountForm(tester, api, 'M40', UserRole.asesor, width: 390);
+        await _select(tester, 'Cliente', 'Cliente prueba');
+        await _select(tester, 'Tipo de servicio', 'M40');
+        await _pickDate(tester, 'Fecha de inicio', DateTime(2027, 1, 31));
+        final months = _textField('Duración (meses)');
+        final indefinite = find.widgetWithText(CheckboxListTile, 'Indefinido');
+        final save = find.widgetWithText(FilledButton, 'Crear contrato');
+        String value() => tester.widget<TextField>(months).controller!.text;
+        bool arrowEnabled(String label) =>
+            tester
+                .widget<IconButton>(
+                  find.byWidgetPredicate(
+                      (w) => w is IconButton && w.tooltip == label),
+                )
+                .onPressed !=
+            null;
+
+        await tester.ensureVisible(months);
+        await tester.enterText(months, '1');
+        await tester.pumpAndSettle();
+        expect(arrowEnabled('Disminuir un mes'), isFalse);
+        await tester.tap(find.byTooltip('Aumentar un mes'));
+        await tester.pumpAndSettle();
+        expect(value(), '2');
+        await tester.tap(find.byTooltip('Disminuir un mes'));
+        await tester.pumpAndSettle();
+        expect(value(), '1');
+
+        await tester.enterText(months, '32767');
+        await tester.pumpAndSettle();
+        expect(arrowEnabled('Aumentar un mes'), isFalse);
+        await tester.tap(find.byTooltip('Disminuir un mes'));
+        await tester.pumpAndSettle();
+        expect(value(), '32766');
+        for (final invalid in [
+          '0',
+          '-2',
+          '1.5',
+          '32768',
+          'abc',
+          '2 ',
+          '2#',
+        ]) {
+          await tester.enterText(months, invalid);
+          await tester.pumpAndSettle();
+          expect(value(), '32766');
+        }
+        await tester.enterText(months, '');
+        await tester.ensureVisible(save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(find.text('Indica la duración en meses.'), findsOneWidget);
+        expect(api.payload, isNull);
+
+        await tester.ensureVisible(months);
+        await tester.enterText(months, '13');
+        await tester.pumpAndSettle();
+        final amount = _textField('Monto mensual');
+        await tester.ensureVisible(amount);
+        await tester.tap(amount);
+        await tester.pumpAndSettle();
+        expect(value(), '13');
+        expect(find.text('28/02/2028'), findsWidgets);
+        await tester.ensureVisible(indefinite);
+        await tester.tap(indefinite);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(months).enabled, isFalse);
+        expect(arrowEnabled('Aumentar un mes'), isFalse);
+        expect(find.text('28/02/2028'), findsNothing);
+        await tester.tap(indefinite);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(months).enabled, isTrue);
+        expect(value(), '13');
+        expect(find.text('28/02/2028'), findsWidgets);
+        await tester.ensureVisible(save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(api.payload?['periodo_contrato'], '13 meses');
+        expect(api.payload?['plazo_indefinido'], false);
+        expect(api.payload?['fecha_termino_estimada'], '2028-02-28');
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }, tags: 'api-mode');
+  }
 
   testWidgets('catalog failure uses a transient error and blocks saving',
       (tester) async {
@@ -292,7 +387,7 @@ Future<void> main() async {
               w is InputDecorator &&
               w.decoration.labelText == 'Fecha de término estimada'),
           findsNothing);
-      expect(find.text('Periodo contratado'), findsNothing);
+      expect(_textField('Duración (meses)'), findsNothing);
       expect(find.text('Monto mensual'), findsNothing);
       expect(find.text('Monto total pactado (MXN)'), findsNothing);
       expect(tester.takeException(), isNull);

@@ -148,6 +148,10 @@ class ContratosRepository {
         await dio!.post<dynamic>('/finanzas/contratos/$id/documentos',
             data: FormData.fromMap({
               'solicitud_id': pending.requestId,
+              if (pending.replacedId != null)
+                'sustituye_id': pending.replacedId,
+              if (pending.replacedId != null) 'eliminar_original': 'true',
+              if (pending.reason != null) 'motivo': pending.reason,
               'file': MultipartFile.fromBytes(pending.file.bytes,
                   filename: pending.file.name,
                   contentType: MediaType.parse(mime))
@@ -160,6 +164,13 @@ class ContratosRepository {
       throw const FormatException(
           'La respuesta no confirma la persistencia del documento');
     }
+  }
+
+  Future<void> deleteDocument(
+      String contractId, String documentId, String reason) async {
+    await dio!.patch<void>(
+        '/finanzas/contratos/$contractId/documentos/$documentId/eliminar',
+        data: {'motivo': reason});
   }
 
   Future<Uint8List> documentBytes(String id, String documentId) async =>
@@ -330,6 +341,9 @@ class ContratosRepository {
     String? advisorId,
     String? advisorName,
     List<SelectedFile> documentos = const [],
+    String? periodoContrato,
+    DateTime? fechaTerminoEstimada,
+    bool? plazoIndefinido,
   }) {
     _requireDemoMode();
     final service = ContratosDemoFixtures.services
@@ -351,6 +365,9 @@ class ContratosRepository {
       asesorNombre: isAdvisor ? currentUserName : advisorName!,
       estadoNombre: estadoNombre,
       documentos: List.unmodifiable(documentos),
+      periodoContrato: periodoContrato,
+      fechaTerminoEstimada: fechaTerminoEstimada,
+      plazoIndefinido: plazoIndefinido,
       assignedToCurrentAdvisor: isAdvisor,
     );
     _contracts.insert(0, contract);
@@ -382,6 +399,9 @@ class ContratosRepository {
       totalPagar: current.totalPagar,
       montoMensual: current.montoMensual,
       saldoPendiente: current.saldoPendiente,
+      periodoContrato: current.periodoContrato,
+      fechaTerminoEstimada: current.fechaTerminoEstimada,
+      plazoIndefinido: current.plazoIndefinido,
       documentos: current.documentos,
       creadoEn: current.creadoEn,
       clienteNombre: current.clienteNombre,

@@ -37,6 +37,7 @@ class PagoModel {
     this.recibidoPorNombre,
     this.lugarRecepcion,
     this.correcciones = const [],
+    this.coordinatedCorrection = false,
   });
 
   factory PagoModel.fromJson(Map<String, dynamic> json,
@@ -64,6 +65,7 @@ class PagoModel {
       fechaPago: pagoInstant(json['fecha_pago']),
       fechaRegistro: pagoInstant(json['fecha_registro']),
       registradoPor: json['registrado_por'] as String?,
+      coordinatedCorrection: json['reenvio_coordinado'] == true,
       numeroPago: schedule['numero_pago'] as int?,
       tipoCobroNombre: pagoMap(schedule['tipos_cobro'])['nombre'] as String?,
       cantidadPagos: contract['cantidad_pagos'] as int?,
@@ -90,6 +92,7 @@ class PagoModel {
   final String? recibidoPorNombre;
   final String? lugarRecepcion;
   final List<Map<String, dynamic>> correcciones;
+  final bool coordinatedCorrection;
   final String id;
   final String folio;
   final String contratoId;

@@ -108,6 +108,9 @@ class ContratosController
     String? advisorId,
     String? advisorName,
     List<SelectedFile> documentos = const [],
+    String? periodoContrato,
+    DateTime? fechaTerminoEstimada,
+    bool? plazoIndefinido,
   }) {
     final contract = _repository.createDemo(
       clienteId: clienteId,
@@ -125,6 +128,9 @@ class ContratosController
       advisorId: advisorId,
       advisorName: advisorName,
       documentos: documentos,
+      periodoContrato: periodoContrato,
+      fechaTerminoEstimada: fechaTerminoEstimada,
+      plazoIndefinido: plazoIndefinido,
     );
     state = AsyncData(_repository.loadSynchronously(_role));
     return contract;

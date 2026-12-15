@@ -201,6 +201,7 @@ Future<void> main() async {
                     saleTypes: <({int id, String name})>[],
                     advisorMessage: null,
                     documentsReady: false,
+                    idempotencyReady: false,
                   )),
           contratosRepositoryProvider.overrideWith(
             (ref) => ContratosRepository(demoMode: true),

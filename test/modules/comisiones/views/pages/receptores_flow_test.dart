@@ -528,6 +528,7 @@ class _ReceiverApi {
 
     switch ((r.method, r.path)) {
       case ('GET', '/finanzas/comisiones'):
+      case ('GET', '/finanzas/comisiones/pagos-sin-distribucion'):
         respond({'data': <dynamic>[], 'total': 0});
       case ('GET', '/finanzas/catalogos/conceptos-dispersion'):
         respond([

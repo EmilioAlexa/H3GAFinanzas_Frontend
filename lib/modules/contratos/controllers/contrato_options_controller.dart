@@ -13,6 +13,7 @@ typedef ContractOptions = ({
   List<({int id, String name})> states,
   String? advisorMessage,
   bool documentsReady,
+  bool idempotencyReady,
   List<({int id, String name})> saleTypes,
 });
 
@@ -61,6 +62,8 @@ final contratoOptionsProvider = FutureProvider.autoDispose
     saleTypes: saleTypes,
     states: states,
     documentsReady: (options['capacidades'] as Map?)?['documentos'] == true,
+    idempotencyReady:
+        (options['capacidades'] as Map?)?['alta_idempotente'] == true,
     advisorMessage: advisorMessage,
   );
 });

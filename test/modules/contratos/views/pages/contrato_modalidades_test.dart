@@ -26,7 +26,7 @@ class _Auth extends AuthController {
 
 Future<void> main() async {
   await initializeDateFormatting('es_MX');
-  for (final status in ['creado', 'timeout', 'conflicto']) {
+  for (final status in ['creado', 'timeout', 'conflicto', 'recuperado']) {
     testWidgets('alta contractual $status conserva la navegación apropiada',
         (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -52,7 +52,8 @@ Future<void> main() async {
           return;
         }
         posts.add(Map<String, dynamic>.from(r.data as Map));
-        if (status == 'timeout') {
+        if (status == 'timeout' ||
+            (status == 'recuperado' && posts.length == 1)) {
           h.reject(DioException(
               requestOptions: r, type: DioExceptionType.receiveTimeout));
         } else if (status == 'conflicto') {
@@ -107,6 +108,7 @@ Future<void> main() async {
                   saleTypes: [(id: 1, name: 'Cambaceo')],
                   advisorMessage: null,
                   documentsReady: false,
+                  idempotencyReady: status == 'recuperado',
                 )),
       ], child: MaterialApp.router(routerConfig: router)));
       await tester.pumpAndSettle();
@@ -137,7 +139,17 @@ Future<void> main() async {
           of: find.byType(SnackBar), matching: find.byType(Text));
       final message =
           tester.widgetList<Text>(snackbar).map((w) => w.data).join();
-      if (status == 'creado') {
+      if (status == 'recuperado') {
+        final recover = find.widgetWithText(FilledButton, 'Recuperar alta');
+        expect(recover, findsOneWidget);
+        expect(posts.single['solicitud_id'], matches(r'^[0-9a-f-]{36}$'));
+        await tester.ensureVisible(recover);
+        await tester.tap(recover);
+        await tester.pumpAndSettle();
+        expect(posts, hasLength(2));
+        expect(posts.last, posts.first);
+      }
+      if (status == 'creado' || status == 'recuperado') {
         expect(find.text('Detalle $id'), findsOneWidget, reason: message);
         expect(finishList, isNotNull);
         finishList!();
@@ -194,7 +206,8 @@ Future<void> main() async {
                     (id: 77, name: 'Marketing')
                   ],
                   advisorMessage: null,
-                  documentsReady: ready
+                  documentsReady: ready,
+                  idempotencyReady: false,
                 )),
       ], child: const MaterialApp(home: Scaffold(body: ContratoFormPage()))));
       await tester.pumpAndSettle();

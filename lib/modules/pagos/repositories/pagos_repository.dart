@@ -72,6 +72,11 @@ class PagosRepository {
           .map(PagoProgramadoModel.fromJson)
           .toList();
 
+  Future<PagoProgramadoModel> schedule(String id) async =>
+      PagoProgramadoModel.fromJson((await dio!
+              .get<Map<String, dynamic>>('/finanzas/pagos-programados/$id'))
+          .data!);
+
   Future<List<Map<String, dynamic>>> history(String id) async =>
       ((await dio!.get<List<dynamic>>('/finanzas/pagos/$id/historial')).data!)
           .map(pagoMap)
@@ -85,6 +90,13 @@ class PagosRepository {
       ((await dio!.get<List<dynamic>>('/finanzas/pagos/$id/evidencias')).data!)
           .map((e) => EvidenciaPagoModel.fromJson(pagoMap(e), method: method))
           .toList();
+
+  Future<void> deleteEvidence(
+      String paymentId, String evidenceId, String reason) async {
+    await dio!.patch<void>(
+        '/finanzas/pagos/$paymentId/evidencias/$evidenceId/eliminar',
+        data: {'motivo': reason});
+  }
 
   Future<PagoModel> detail(String id) async {
     final json =
@@ -139,7 +151,8 @@ class PagosRepository {
               data: {'motivo': reason.trim()}))
           .data!);
 
-  Future<EvidenciaPagoModel> upload(String paymentId, SelectedFile file) async {
+  Future<EvidenciaPagoModel> upload(String paymentId, SelectedFile file,
+      {int? correctionMethod}) async {
     final validation = validatePaymentEvidence(file);
     if (validation != null) throw StateError(validation);
     final body = FormData.fromMap({
@@ -152,6 +165,8 @@ class PagosRepository {
     });
     return EvidenciaPagoModel.fromJson((await dio!.post<Map<String, dynamic>>(
             '/finanzas/pagos/$paymentId/evidencias',
+            queryParameters: correctionMethod == null
+                ? null : {'forma_pago_correccion': correctionMethod},
             data: body))
         .data!);
   }

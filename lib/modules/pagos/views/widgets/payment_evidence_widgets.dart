@@ -18,6 +18,21 @@ final paymentEvidencePickerProvider =
   return () => createFilePlatform().chooseFile();
 });
 
+Future<void> downloadPaymentEvidence(
+    BuildContext context, WidgetRef ref, EvidenciaPagoModel evidence) async {
+  try {
+    final bytes = await ref.read(pagosRepositoryProvider).download(evidence.id);
+    if (context.mounted) {
+      await createFilePlatform().downloadFile(evidence.name, bytes);
+    }
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(paymentApiMessage(error))));
+    }
+  }
+}
+
 class PaymentEvidenceUploadButton extends ConsumerStatefulWidget {
   const PaymentEvidenceUploadButton({required this.paymentId, super.key});
   final String paymentId;

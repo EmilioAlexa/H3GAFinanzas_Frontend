@@ -313,6 +313,8 @@ class ComisionDetallePage extends ConsumerWidget {
     final previewState =
         demo ? null : ref.watch(distributionPreviewProvider(scope));
     final preview = previewState?.valueOrNull;
+    final pendingConfiguration = !demo &&
+        (payment.snapshot.isEmpty || preview?.needsConfiguration == true);
     return _panel(
       context,
       title: 'Dispersión aplicada a este pago',
@@ -321,8 +323,11 @@ class ComisionDetallePage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Porcentajes conservados al momento de validar el pago.',
-              style: TextStyle(color: AppTheme.muted)),
+          Text(
+              pendingConfiguration
+                  ? 'Pago Validado con distribución pendiente. Configura IMSS en «Configurar contrato» antes de confirmar.'
+                  : 'Porcentajes registrados para la distribución de este pago.',
+              style: const TextStyle(color: AppTheme.muted)),
           const SizedBox(height: AppTheme.space4),
           if (previewState?.isLoading == true) const LinearProgressIndicator(),
           if (previewState?.hasError == true) ...[
@@ -354,12 +359,17 @@ class ComisionDetallePage extends ConsumerWidget {
             _commissionRow(context, _companySnapshot(payment),
                 showActions: false),
           const Divider(height: AppTheme.space5),
-          _amountRow('Total distribuido', payment.paymentAmount),
+          _amountRow(
+              'Total distribuido',
+              payment.snapshot.isEmpty && !demo
+                  ? Decimal.zero
+                  : payment.paymentAmount),
           if (!demo)
             Align(
               alignment: Alignment.centerRight,
               child: FilledButton(
-                onPressed: preview == null ||
+                onPressed: pendingConfiguration ||
+                        preview == null ||
                         previewState!.isLoading ||
                         previewState.hasError
                     ? null
