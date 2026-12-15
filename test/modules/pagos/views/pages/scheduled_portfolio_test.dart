@@ -71,6 +71,14 @@ Future<void> mount(WidgetTester tester, Widget page, double width) async {
   final dio = Dio()
     ..interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
       final path = request.path;
+      if (path.startsWith('/finanzas/pagos-programados/')) {
+        handler.resolve(Response(
+          requestOptions: request,
+          data: schedules
+              .singleWhere((item) => item['id'] == path.split('/').last),
+        ));
+        return;
+      }
       final rows = switch (path) {
         '/finanzas/contratos' => contracts,
         '/finanzas/catalogos/servicios' => services,
@@ -100,6 +108,17 @@ Future<void> mount(WidgetTester tester, Widget page, double width) async {
 
 void main() {
   setUpAll(() => initializeDateFormatting('es_MX'));
+
+  testWidgets(
+      'el aviso abre el detalle exacto aunque esté fuera de la primera página',
+      (tester) async {
+    await mount(tester,
+        const PagosProgramadosPage(notificationId: 'c3-false-Vencido'), 390);
+    expect(find.text('Cobro 1'), findsOneWidget);
+    expect(find.text('FOLIO-3-false · Cliente 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, tags: 'api-mode');
+
   for (final width in [390.0, 768.0, 1366.0]) {
     testWidgets('combines schedule search, status, service and pages at $width',
         (tester) async {

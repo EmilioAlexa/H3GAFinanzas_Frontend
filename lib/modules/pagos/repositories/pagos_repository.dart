@@ -15,8 +15,9 @@ import '../models/pago_programado_model.dart';
 import '../models/payment_evidence_validation.dart';
 
 class PagosRepository {
-  PagosRepository({this.dio});
+  PagosRepository({this.dio, this.onPaymentChange});
   final Dio? dio;
+  final void Function()? onPaymentChange;
 
   Future<({List<PagoModel> data, int page, int total, int totalPages})> page({
     int page = 1,
@@ -123,33 +124,40 @@ class PagosRepository {
         corrections: results[2] as List<Map<String, dynamic>>);
   }
 
+  Future<Map<String, dynamic>> _notifyAfterChange(
+      Future<Response<Map<String, dynamic>>> request) async {
+    final response = await request;
+    onPaymentChange?.call();
+    return response.data!;
+  }
+
   Future<PagoModel> create(Map<String, dynamic> payload) async =>
-      PagoModel.fromJson((await dio!
-              .post<Map<String, dynamic>>('/finanzas/pagos', data: payload))
-          .data!);
+      PagoModel.fromJson(await _notifyAfterChange(
+          dio!.post<Map<String, dynamic>>('/finanzas/pagos', data: payload)));
+
   Future<PagoModel> correct(String id, Map<String, dynamic> payload) async =>
-      PagoModel.fromJson((await dio!.patch<Map<String, dynamic>>(
-              '/finanzas/pagos/$id/corregir',
-              data: payload))
-          .data!);
+      PagoModel.fromJson(await _notifyAfterChange(dio!
+          .patch<Map<String, dynamic>>('/finanzas/pagos/$id/corregir',
+              data: payload)));
+
   Future<PagoModel> review(String id, String action, String comment) async =>
-      PagoModel.fromJson((await dio!
-              .patch<Map<String, dynamic>>('/finanzas/pagos/$id/estado', data: {
+      PagoModel.fromJson(await _notifyAfterChange(
+          dio!.patch<Map<String, dynamic>>('/finanzas/pagos/$id/estado', data: {
         'accion': action,
-        'comentario': comment.trim().isEmpty ? null : comment.trim()
-      }))
-          .data!);
+        'comentario': comment.trim().isEmpty ? null : comment.trim(),
+      })));
+
   Future<PagoProgramadoModel> createSchedule(
           Map<String, dynamic> payload) async =>
-      PagoProgramadoModel.fromJson((await dio!.post<Map<String, dynamic>>(
-              '/finanzas/pagos-programados',
-              data: payload))
-          .data!);
+      PagoProgramadoModel.fromJson(await _notifyAfterChange(dio!
+          .post<Map<String, dynamic>>('/finanzas/pagos-programados',
+              data: payload)));
+
   Future<PagoProgramadoModel> cancelSchedule(String id, String reason) async =>
-      PagoProgramadoModel.fromJson((await dio!.patch<Map<String, dynamic>>(
+      PagoProgramadoModel.fromJson(await _notifyAfterChange(dio!
+          .patch<Map<String, dynamic>>(
               '/finanzas/pagos-programados/$id/cancelar',
-              data: {'motivo': reason.trim()}))
-          .data!);
+              data: {'motivo': reason.trim()})));
 
   Future<EvidenciaPagoModel> upload(String paymentId, SelectedFile file,
       {int? correctionMethod}) async {

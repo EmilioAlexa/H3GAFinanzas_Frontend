@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/config/env.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/notifications/notification_updates.dart';
 import '../../../core/platform/selected_file.dart';
 import '../../auth/auth.dart';
 import '../../contratos/contratos.dart';
@@ -17,7 +18,11 @@ import '../repositories/pagos_repository.dart';
 
 final pagosRepositoryProvider = Provider<PagosRepository>((ref) {
   ref.watch(authControllerProvider);
-  return PagosRepository(dio: ref.watch(apiClientProvider));
+  return PagosRepository(
+    dio: ref.watch(apiClientProvider),
+    onPaymentChange: () =>
+        ref.read(notificationUpdatesProvider.notifier).state++,
+  );
 });
 final pagosControllerProvider = StateNotifierProvider.family<PagosController,
     AsyncValue<PagosState?>, UserRole>((ref, role) {

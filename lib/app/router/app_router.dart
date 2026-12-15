@@ -118,6 +118,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/pagos-programados',
             builder: (context, state) => pagos.PagosProgramadosPage(
               initialStatus: state.uri.queryParameters['estado'],
+              notificationId: state.uri.queryParameters['aviso'],
             ),
           ),
           GoRoute(

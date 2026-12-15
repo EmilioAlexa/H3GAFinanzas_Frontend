@@ -22,9 +22,11 @@ import '../../models/pago_programado_model.dart';
 import '../widgets/scheduled_payment_dialog.dart';
 
 class PagosProgramadosPage extends ConsumerStatefulWidget {
-  const PagosProgramadosPage({this.initialStatus, super.key});
+  const PagosProgramadosPage(
+      {this.initialStatus, this.notificationId, super.key});
 
   final String? initialStatus;
+  final String? notificationId;
 
   @override
   ConsumerState<PagosProgramadosPage> createState() =>
@@ -44,12 +46,48 @@ class _PagosProgramadosPageState extends ConsumerState<PagosProgramadosPage> {
   void initState() {
     super.initState();
     _readInitialStatus();
+    _openNotification();
   }
 
   @override
   void didUpdateWidget(covariant PagosProgramadosPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialStatus != widget.initialStatus) _readInitialStatus();
+    if (oldWidget.notificationId != widget.notificationId) _openNotification();
+  }
+
+  void _openNotification() {
+    final id = widget.notificationId;
+    if (id == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || widget.notificationId != id) return;
+      final session = ref.read(authControllerProvider).valueOrNull;
+      if (session == null) return;
+      final repository = ref.read(pagosRepositoryProvider);
+      try {
+        final payment = AppEnv.demoMode
+            ? repository
+                .loadScheduled(session.role, demoMode: true)!
+                .firstWhere((entry) => entry.id == id)
+            : await repository.schedule(id);
+        if (mounted &&
+            widget.notificationId == id &&
+            ref.read(authControllerProvider).valueOrNull?.id == session.id) {
+          await showScheduledPayment(context, ref, payment, session.role);
+          if (mounted && widget.notificationId == id) {
+            context.replace('/pagos-programados');
+          }
+        }
+      } catch (error) {
+        if (mounted && widget.notificationId == id) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ApiErrorModel.fromObject(error).message),
+            action: SnackBarAction(
+                label: 'Reintentar', onPressed: _openNotification),
+          ));
+        }
+      }
+    });
   }
 
   void _readInitialStatus() {
