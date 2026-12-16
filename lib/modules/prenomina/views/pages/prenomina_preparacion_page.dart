@@ -36,7 +36,14 @@ class _PrenominaPreparacionPageState
     extends ConsumerState<PrenominaPreparacionPage> {
   static const _demoStates = ['En preparación', 'Preparada'];
   bool _generating = false;
-  ({PrenominaCutModel cut, List<PrenominaModel> items})? _preview;
+  ({
+    PrenominaCutModel cut,
+    List<PrenominaModel> items,
+    String? block,
+    Map<String, dynamic> payroll
+  })? _preview;
+  int _loadSequence = 0;
+  String? _catalogError;
   List<Map<String, dynamic>> _states = [];
   String? _loadError;
   @override
@@ -45,24 +52,52 @@ class _PrenominaPreparacionPageState
     if (!AppEnv.demoMode) _loadReal();
   }
 
+  @override
+  void didUpdateWidget(covariant PrenominaPreparacionPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!AppEnv.demoMode && oldWidget.cutId != widget.cutId) {
+      _preview = null;
+      _states = [];
+      _loadReal();
+    }
+  }
+
   Future<void> _loadReal() async {
+    final sequence = ++_loadSequence;
     if (_loadError != null) setState(() => _loadError = null);
+    final api = ref.read(finanzasApiProvider);
     try {
-      final api = ref.read(finanzasApiProvider);
-      final preview = await api
+      final result = await api
           .detail('/finanzas/cortes/${widget.cutId}/prenomina/preparacion');
-      if (!mounted) return;
-      final parsedPreview = _parsePreview(preview);
-      final states = await api.list('/finanzas/catalogos/estados-prenomina');
-      if (mounted) {
-        setState(() {
-          _preview = parsedPreview;
-          _states = states;
-          _selectedState = '';
-        });
+      if (!mounted || sequence != _loadSequence) return;
+      final parsed = _parsePreview(result);
+      List<Map<String, dynamic>> states = [];
+      String? catalogError;
+      if (!parsed.cut.generated &&
+          parsed.block == null &&
+          parsed.items.isNotEmpty) {
+        try {
+          states = await api.list('/finanzas/catalogos/estados-prenomina');
+          if (states.isEmpty) {
+            catalogError = 'No hay estados de prenómina disponibles.';
+          }
+        } catch (error) {
+          catalogError = _preparationMessage(error);
+        }
       }
+      if (!mounted || sequence != _loadSequence) return;
+      setState(() {
+        _preview = parsed;
+        _states = states;
+        _catalogError = catalogError;
+        if (!states.any((state) => apiText(state['id']) == _selectedState)) {
+          _selectedState = '';
+        }
+      });
     } catch (error) {
-      if (mounted) setState(() => _loadError = _preparationMessage(error));
+      if (mounted && sequence == _loadSequence) {
+        setState(() => _loadError = _preparationMessage(error));
+      }
     }
   }
 
@@ -74,19 +109,26 @@ class _PrenominaPreparacionPageState
       switch (error.response?.statusCode) {
         case 404:
           return 'No se encontró el corte. Vuelve al listado de prenómina.';
+        case 400:
         case 409:
-          return 'El corte ya tiene una prenómina. Consulta el listado.';
+          final message = apiMap(error.response?.data)['message'];
+          if (message is String && message.isNotEmpty) return message;
       }
     }
     return ApiErrorModel.fromObject(error).message;
   }
 
-  ({PrenominaCutModel cut, List<PrenominaModel> items}) _parsePreview(
-      Map<String, dynamic> preview) {
+  ({
+    PrenominaCutModel cut,
+    List<PrenominaModel> items,
+    String? block,
+    Map<String, dynamic> payroll
+  }) _parsePreview(Map<String, dynamic> preview) {
     final rawCut = apiMap(preview['corte']);
     final groups = preview['por_receptor'];
     final movements = preview['movimientos'];
     final operations = preview['comisiones_elegibles'];
+    final payroll = apiMap(preview['prenomina']);
     if (rawCut.isEmpty ||
         groups is! List ||
         movements is! List ||
@@ -102,43 +144,58 @@ class _PrenominaPreparacionPageState
       people: groups.length,
       operations: operations,
       total: Decimal.parse(apiText(preview['total_referencial'])),
-      generated: false,
+      generated: payroll.isNotEmpty,
     );
-    final movementRows = movements.map(apiMap).toList();
+    final byId = {
+      for (final row in movements.map(apiMap)) apiText(row['comision_id']): row
+    };
     final items = groups.map((raw) {
       final group = apiMap(raw);
+      final memberIds = group['comision_ids'];
+      if (memberIds is! List || memberIds.any((id) => !byId.containsKey(id))) {
+        throw const FormatException('Partidas de prenómina incompletas');
+      }
       return PrenominaModel(
-        id: '',
+        id: apiText(group['id']),
         cutId: cut.id,
         cutName: cut.name,
         period: cut.period,
-        recipientId: apiText(
-            group['receptor_dispersion_id'] ?? group['beneficiario_id']),
-        recipient: group['destino'] == 'Referidor'
-            ? 'Referidor (concepto general)'
-            : apiText(group['receptor']),
+        recipientId: apiText(group['receptor_cliente_id'] ??
+            group['beneficiario_id'] ??
+            group['receptor_dispersion_id']),
+        recipient: apiText(group['receptor']),
         position: apiText(group['destino']),
-        status: 'Pendiente de generar',
+        status:
+            cut.generated ? apiText(payroll['estado']) : 'Pendiente de generar',
         backendTotal: Decimal.parse(apiText(group['monto_referencial'])),
-        movements: movementRows
-            .where((m) =>
-                m['concepto'] == group['destino'] &&
-                m['receptor'] == group['receptor'])
-            .map((m) => PrenominaMovementModel(
-                  id: apiText(m['comision_id']),
-                  payment: apiText(apiMap(m['pago'])['id']),
-                  contract: '',
-                  saleType: apiText(m['concepto']),
-                  percentage: Decimal.parse(apiText(m['porcentaje_aplicado'])),
-                  baseAmount: Decimal.parse(apiText(m['monto_base'])),
-                  commissionAmount:
-                      Decimal.parse(apiText(m['monto_referencial'])),
-                  status: 'Elegible',
-                ))
-            .toList(),
+        movements: memberIds.map((id) {
+          final movement = byId[id]!;
+          final payment = apiMap(movement['pago']);
+          final contract = apiText(apiMap(payment['contratos'])['folio']);
+          final receipt = payment['folio_recibo'] ?? payment['referencia_pago'];
+          return PrenominaMovementModel(
+            id: apiText(id),
+            payment: apiText(payment['id']),
+            receipt: receipt as String?,
+            paidAt: payment['fecha_pago'] as String?,
+            contract: contract,
+            saleType: apiText(movement['concepto']),
+            percentage: Decimal.parse(apiText(movement['porcentaje_aplicado'])),
+            baseAmount: Decimal.parse(apiText(movement['monto_base'])),
+            commissionAmount:
+                Decimal.parse(apiText(movement['monto_referencial'])),
+            commissionStatus: movement['estado_comision'] as String?,
+            status: cut.generated ? 'Incluida' : 'Elegible',
+          );
+        }).toList(),
       );
     }).toList();
-    return (cut: cut, items: items);
+    return (
+      cut: cut,
+      items: items,
+      block: preview['impedimento_generacion'] as String?,
+      payroll: payroll
+    );
   }
 
   final _observations = TextEditingController();
@@ -175,7 +232,9 @@ class _PrenominaPreparacionPageState
         message: 'Vuelve al listado de prenómina.',
       );
     }
-    final state = ref.watch(prenominaControllerProvider);
+    final state = AppEnv.demoMode
+        ? ref.watch(prenominaControllerProvider)
+        : const AsyncData<List<PrenominaModel>?>([]);
     return state.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, stack) => const AppStatePanel(
@@ -194,8 +253,10 @@ class _PrenominaPreparacionPageState
         final items = AppEnv.demoMode
             ? ref.read(prenominaControllerProvider.notifier).forCut(cut.id)
             : _preview!.items;
-        final generated = items.isNotEmpty &&
-            items.every((item) => item.status == 'Preparada');
+        final generated = AppEnv.demoMode
+            ? items.isNotEmpty &&
+                items.every((item) => item.status == 'Preparada')
+            : cut.generated;
         final total = AppEnv.demoMode
             ? items.fold(Decimal.zero, (sum, item) => sum + item.total)
             : cut.total;
@@ -208,27 +269,34 @@ class _PrenominaPreparacionPageState
               onPressed: () => context.go('/prenomina'),
             ),
             AppPageHeader(
-              eyebrow: 'Revisión previa · ${cut.name}',
-              title: 'Preparación de prenómina',
-              description: cut.period,
+              eyebrow: 'Corte ${cut.name}',
+              title: generated && !AppEnv.demoMode
+                  ? 'Prenómina del corte'
+                  : 'Preparación de prenómina',
+              description: AppEnv.demoMode
+                  ? cut.period
+                  : '${cut.period} · Corte ${cut.status}',
             ),
             LayoutBuilder(builder: (context, constraints) {
               final cards = [
                 AppMetricCard(
                   label: 'Receptores',
-                  value: '${items.length}',
+                  value:
+                      '${items.map((item) => item.recipientId).where((id) => id.isNotEmpty).toSet().length}',
                   detail: 'Personas y receptores externos',
                   icon: Icons.people_outline,
                 ),
                 AppMetricCard(
-                  label: 'Movimientos elegibles',
+                  label: generated
+                      ? 'Movimientos incluidos'
+                      : 'Movimientos elegibles',
                   value:
                       '${items.fold<int>(0, (sum, item) => sum + item.movements.length)}',
                   icon: Icons.receipt_long_outlined,
                   tone: AppMetricTone.info,
                 ),
                 AppMetricCard(
-                  label: 'Total estimado',
+                  label: generated ? 'Total referencial' : 'Total estimado',
                   value: MoneyFormatter.format(total),
                   detail: 'MXN · Referencial',
                   icon: Icons.account_balance_wallet_outlined,
@@ -259,55 +327,88 @@ class _PrenominaPreparacionPageState
             const SizedBox(height: AppTheme.space4),
             _reviewPanel(items),
             const SizedBox(height: AppTheme.space4),
-            _generationPanel(generated),
+            if (generated && !AppEnv.demoMode) ...[
+              Text('Estado: ${apiText(_preview!.payroll['estado'])}'),
+              Text(
+                  'Generada: ${FinancialDateFormat.instant(_preview!.payroll['creado_en'])}'),
+              if (apiText(_preview!.payroll['observaciones']).isNotEmpty)
+                Text(apiText(_preview!.payroll['observaciones'])),
+            ] else if (items.isNotEmpty &&
+                (AppEnv.demoMode || _preview!.block == null))
+              if (_catalogError != null)
+                AppStatePanel(
+                  icon: Icons.error_outline,
+                  title: 'Estados no disponibles',
+                  message: _catalogError!,
+                  action: TextButton(
+                      onPressed: _loadReal, child: const Text('Reintentar')),
+                )
+              else
+                _generationPanel(generated),
           ]),
         );
       },
     );
   }
 
-  Widget _reviewPanel(List<PrenominaModel> items) => Material(
-        color: AppTheme.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radius),
-          side: const BorderSide(color: AppTheme.line),
+  Widget _reviewPanel(List<PrenominaModel> items) {
+    final totals = <String, Decimal>{};
+    for (final item in items.where((item) => item.recipientId.isNotEmpty)) {
+      totals.update(item.recipientId, (amount) => amount + item.total,
+          ifAbsent: () => item.total);
+    }
+    return Material(
+      color: AppTheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        side: const BorderSide(color: AppTheme.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.all(AppTheme.space4),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Revisión de movimientos',
+                style: Theme.of(context).textTheme.titleLarge),
+            Text(items.isEmpty
+                ? _preview?.block ??
+                    'Este corte todavía no contiene movimientos elegibles para Prenómina.'
+                : 'Consulta los receptores y los importes del corte.'),
+          ]),
         ),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.all(AppTheme.space4),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Revisión de movimientos',
-                  style: Theme.of(context).textTheme.titleLarge),
-              const Text(
-                  'Confirma los receptores y los importes antes de generar.'),
-            ]),
-          ),
-          for (final recipient in items)
-            ExpansionTile(
-              title: Text(recipient.recipient,
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(
-                  '${recipient.position} · ${recipient.movements.length} movimientos · ${MoneyFormatter.format(recipient.total)}'),
-              trailing: AppBadge(
-                label: recipient.status,
-                tone: prenominaTone(recipient.status),
-              ),
-              children: [
-                for (final movement in recipient.movements)
-                  ListTile(
-                    title: Text(movement.payment),
-                    subtitle: Text(
-                        '${movement.contract} · ${movement.saleType} · Base ${MoneyFormatter.format(movement.baseAmount)}'),
-                    trailing: Text(
-                        MoneyFormatter.format(movement.commissionAmount),
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                  ),
-              ],
+        for (final recipient in items)
+          ExpansionTile(
+            title: Text(recipient.recipient,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text([
+              '${recipient.position} · ${recipient.movements.length} movimientos · ${MoneyFormatter.format(recipient.total)}',
+              if (totals[recipient.recipientId] case final Decimal total
+                  when !AppEnv.demoMode && total != recipient.total)
+                'Total del receptor: ${MoneyFormatter.format(total)}',
+            ].join('\n')),
+            trailing: AppBadge(
+              label: recipient.status,
+              tone: prenominaTone(recipient.status),
             ),
-        ]),
-      );
+            children: [
+              for (final movement in recipient.movements)
+                ListTile(
+                  title: Text(movement.receipt?.isNotEmpty == true
+                      ? movement.receipt!
+                      : movement.contract.isNotEmpty
+                          ? 'Contrato ${movement.contract}'
+                          : 'Pago asociado'),
+                  subtitle: Text(
+                      '${movement.contract} · ${movement.saleType} · Base ${MoneyFormatter.format(movement.baseAmount)}'),
+                  trailing: Text(
+                      MoneyFormatter.format(movement.commissionAmount),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+            ],
+          ),
+      ]),
+    );
+  }
 
   Widget _generationPanel(bool generated) => Container(
         padding: const EdgeInsets.all(AppTheme.space4),
@@ -323,7 +424,7 @@ class _PrenominaPreparacionPageState
           const SizedBox(height: AppTheme.space2),
           DropdownButtonFormField<String>(
             initialValue: _selectedState.isEmpty ? null : _selectedState,
-            decoration: const InputDecoration(labelText: 'Estado de ejemplo'),
+            decoration: const InputDecoration(labelText: 'Estado de prenómina'),
             items: (AppEnv.demoMode
                     ? _demoStates
                     : _states.map((s) => apiText(s['id'])).toList())
@@ -354,7 +455,9 @@ class _PrenominaPreparacionPageState
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
-              onPressed: generated || _generating ? null : _confirmGeneration,
+              onPressed: generated || _generating || _selectedState.isEmpty
+                  ? null
+                  : _confirmGeneration,
               icon: const Icon(Icons.playlist_add_check),
               label:
                   Text(generated ? 'Prenómina generada' : 'Generar prenómina'),
@@ -364,12 +467,16 @@ class _PrenominaPreparacionPageState
       );
 
   Future<void> _confirmGeneration() async {
+    if (_generating || _selectedState.isEmpty) return;
+    final label = AppEnv.demoMode
+        ? _selectedState
+        : apiText(_states.firstWhere(
+            (state) => apiText(state['id']) == _selectedState)['nombre']);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Generar prenómina'),
-        content:
-            Text('¿Confirmas generar la prenómina con estado $_selectedState?'),
+        content: Text('¿Confirmas generar la prenómina con estado $label?'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -380,7 +487,7 @@ class _PrenominaPreparacionPageState
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || _generating) return;
     setState(() => _generating = true);
     try {
       if (!AppEnv.demoMode) {
@@ -391,7 +498,9 @@ class _PrenominaPreparacionPageState
         await ref
             .read(finanzasApiProvider)
             .generatePayroll(widget.cutId, stateId, _observations.text);
-        await ref.read(prenominaControllerProvider.notifier).load();
+        if (!mounted) return;
+        ref.invalidate(prenominaControllerProvider);
+        await _loadReal();
         if (!mounted) return;
       } else {
         ref
@@ -402,10 +511,21 @@ class _PrenominaPreparacionPageState
         const SnackBar(content: Text('Prenómina generada.')),
       );
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+      if (!mounted) return;
+      final response = error is DioException ? error.response : null;
+      if (!AppEnv.demoMode &&
+          (response == null ||
+              response.statusCode == 409 ||
+              (response.statusCode ?? 0) >= 500)) {
+        await _loadReal();
       }
+      if (!mounted) return;
+      final recovered = _preview?.cut.generated == true;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(recovered
+            ? 'La prenómina del corte está disponible.'
+            : _preparationMessage(error)),
+      ));
     } finally {
       if (mounted) setState(() => _generating = false);
     }

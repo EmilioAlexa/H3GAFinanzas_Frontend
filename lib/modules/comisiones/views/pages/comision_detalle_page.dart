@@ -175,11 +175,12 @@ class ComisionDetallePage extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            _statusBadge(advisor
-                ? _myStatus(payment)
-                : dispersed
-                    ? 'Dispersada'
-                    : 'pendiente'),
+            Flexible(
+                child: _statusBadge(advisor
+                    ? _myStatus(payment)
+                    : dispersed
+                        ? 'Dispersada'
+                        : _generalStatus(payment))),
             const SizedBox(width: AppTheme.space4),
             Expanded(
               child: Text(
@@ -189,7 +190,10 @@ class ComisionDetallePage extends ConsumerWidget {
                         : 'Tu comisión queda pendiente.')
                     : dispersed
                         ? 'Dispersión conservada tal como se aplicó al validar el pago.'
-                        : 'La distribución queda pendiente.',
+                        : payment.snapshot
+                                .any((item) => item.status == 'Dispersada')
+                            ? 'Quedan comisiones por confirmar.'
+                            : 'La distribución queda pendiente.',
                 style: const TextStyle(color: AppTheme.muted),
               ),
             ),
@@ -318,8 +322,7 @@ class ComisionDetallePage extends ConsumerWidget {
     return _panel(
       context,
       title: 'Dispersión aplicada a este pago',
-      trailing:
-          _statusBadge(_isDispersed(payment) ? '100% conciliado' : 'Pendiente'),
+      trailing: _statusBadge(_generalStatus(payment)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -352,8 +355,8 @@ class ComisionDetallePage extends ConsumerWidget {
                       previewState?.hasError == false
                   ? preview?.line(item.id)
                   : null,
-              actions: (line) => _lineActions(context, ref, session, scope,
-                  line, preview!.maxBytes, preview.version),
+              actions: (line) => _lineActions(
+                  context, ref, session, scope, line, preview!.version),
             ),
           if (demo)
             _commissionRow(context, _companySnapshot(payment),
@@ -371,7 +374,8 @@ class ComisionDetallePage extends ConsumerWidget {
                 onPressed: pendingConfiguration ||
                         preview == null ||
                         previewState!.isLoading ||
-                        previewState.hasError
+                        previewState.hasError ||
+                        !preview.lines.any((row) => !row.dispersed)
                     ? null
                     : () => _review(
                         context,
@@ -399,7 +403,6 @@ class ComisionDetallePage extends ConsumerWidget {
       AuthSessionModel session,
       (String, String) scope,
       DistributionLine line,
-      int? maxBytes,
       String? version) {
     final transfer = line.transfer;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -411,13 +414,10 @@ class ComisionDetallePage extends ConsumerWidget {
         Text(FinancialDateFormat.instant(transfer['registrado_en'])),
       if (transfer.isEmpty && line.administrativelyConfirmed)
         const Text('Confirmación administrativa registrada'),
-      if (line.concept == 'Asesor' &&
-          !line.dispersed &&
-          line.transferBlock != null)
-        Text(line.transferBlock!,
-            style: const TextStyle(color: AppTheme.muted)),
+      if (line.confirmedAt != null)
+        Text(FinancialDateFormat.instant(line.confirmedAt)),
       Wrap(spacing: AppTheme.space2, children: [
-        if (line.block == null)
+        if (!line.dispersed && line.block == null)
           TextButton(
             onPressed: () => _review(
                 context,
@@ -430,17 +430,6 @@ class ComisionDetallePage extends ConsumerWidget {
                     lines: [line],
                     version: version)),
             child: const Text('Confirmar dispersión individual'),
-          ),
-        if (maxBytes != null && line.offersTransfer && transfer.isEmpty)
-          TextButton(
-            onPressed: () => _review(
-                context,
-                ref,
-                session,
-                scope,
-                CommissionTransferDialog(
-                    scope: scope, line: line, maxBytes: maxBytes)),
-            child: const Text('Registrar transferencia'),
           ),
         if (transfer.isNotEmpty)
           TextButton(
@@ -675,7 +664,7 @@ class ComisionDetallePage extends ConsumerWidget {
       context: context,
       builder: (context) => AppDialog(
         title: 'Confirmar dispersión',
-        description: 'Confirma la transferencia al receptor seleccionado.',
+        description: 'Confirma administrativamente la dispersión seleccionada.',
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -811,6 +800,14 @@ class ComisionDetallePage extends ConsumerWidget {
             ? AppBadgeTone.success
             : AppBadgeTone.warning,
       );
+
+  String _generalStatus(CommissionPaymentModel payment) {
+    if (_isDispersed(payment)) return 'Dispersada';
+    if (payment.snapshot.any((item) => item.status == 'Dispersada')) {
+      return 'Distribución parcialmente dispersada';
+    }
+    return 'Pendiente de dispersión';
+  }
 
   bool _isDispersed(CommissionPaymentModel payment) =>
       payment.snapshot.isNotEmpty &&

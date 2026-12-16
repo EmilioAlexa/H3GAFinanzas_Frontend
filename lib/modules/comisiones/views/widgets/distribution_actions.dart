@@ -10,7 +10,6 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/network/finanzas_api.dart';
 import '../../../../core/platform/file_platform_factory.dart';
-import '../../../../core/platform/selected_file.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_dialog.dart';
 
@@ -19,21 +18,17 @@ final distributionPreviewProvider = FutureProvider.autoDispose
   return DistributionPreview.fetch(ref.watch(finanzasApiProvider), scope.$2);
 });
 
-// Preserve the exact file, reference and key across dialog reopenings in this app session.
+// Preserve the same confirmation attempt when the result is uncertain.
 final _confirmationAttemptsProvider =
     Provider((ref) => <(String, String), _ConfirmationAttempt>{});
 
-final _attemptsProvider =
-    Provider((ref) => <(String, String), _TransferAttempt>{});
-
 class DistributionPreview {
-  DistributionPreview(this.lines, this.maxBytes, this.version,
+  DistributionPreview(this.lines, this.version,
       {this.needsConfiguration = false});
 
   final bool needsConfiguration;
 
   final List<DistributionLine> lines;
-  final int? maxBytes;
   final String? version;
 
   static Future<DistributionPreview> fetch(
@@ -46,10 +41,8 @@ class DistributionPreview {
     if (rows is! List) {
       throw const FormatException('Vista previa no disponible.');
     }
-    final limit = data['max_comprobante_bytes'];
     return DistributionPreview(
         rows.map((value) => DistributionLine(apiMap(value))).toList(),
-        limit is int && limit > 0 ? limit : null,
         data['version_distribucion'] as String?,
         needsConfiguration: data['requiere_configuracion'] == true);
   }
@@ -78,13 +71,11 @@ class DistributionLine {
   Decimal get amount => Decimal.parse(apiText(_data['importe']));
   bool get dispersed => _data['estado'] == 'Dispersada';
   String? get block => _data['bloqueo'] as String?;
-  String? get transferBlock => _data['bloqueo_transferencia'] as String?;
-  bool get offersTransfer =>
-      _data.containsKey('bloqueo_transferencia') && transferBlock == null;
   String? get confirmationId => _data['confirmacion_solicitud_id'] as String?;
   String? get version => _data['version_linea'] as String?;
   bool get administrativelyConfirmed =>
       _data['confirmacion_administrativa'] == true;
+  Object? get confirmedAt => _data['confirmada_en'];
   Map<String, dynamic> get transfer => apiMap(_data['transferencia']);
 }
 
@@ -317,15 +308,6 @@ class _AdministrativeDistributionDialogState
   }
 }
 
-class _TransferAttempt {
-  _TransferAttempt(this.reference, this.file, this.version)
-      : id = newCommissionRequestId();
-  final String reference;
-  final SelectedFile file;
-  final String id;
-  final String? version;
-}
-
 final commissionFilePlatformProvider = Provider((ref) => createFilePlatform());
 
 class CommissionProofDialog extends ConsumerStatefulWidget {
@@ -384,216 +366,4 @@ class _CommissionProofDialogState extends ConsumerState<CommissionProofDialog> {
           },
         ),
       );
-}
-
-class CommissionTransferDialog extends ConsumerStatefulWidget {
-  const CommissionTransferDialog({
-    required this.scope,
-    required this.line,
-    required this.maxBytes,
-    super.key,
-  });
-
-  final (String, String) scope;
-  final DistributionLine line;
-  final int maxBytes;
-
-  @override
-  ConsumerState<CommissionTransferDialog> createState() =>
-      _CommissionTransferDialogState();
-}
-
-class _CommissionTransferDialogState
-    extends ConsumerState<CommissionTransferDialog> {
-  final _reference = TextEditingController();
-  late final Map<(String, String), _TransferAttempt> _attempts;
-  late final (String, String) _key;
-  SelectedFile? _file;
-  bool _busy = false;
-  bool _sent = false;
-  bool _done = false;
-  String? _message;
-
-  _TransferAttempt? get _pending => _attempts[_key];
-
-  @override
-  void initState() {
-    super.initState();
-    _attempts = ref.read(_attemptsProvider);
-    _key = (widget.scope.$1, widget.line.id);
-    _reference.text = _pending?.reference ?? '';
-    _file = _pending?.file;
-    if (_pending != null) _message = 'Hay un registro pendiente de verificar.';
-  }
-
-  @override
-  void dispose() {
-    _reference.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pick() async {
-    if (_busy || _pending != null) return;
-    setState(() => _busy = true);
-    try {
-      final file = await ref.read(commissionFilePlatformProvider).chooseFile();
-      if (!mounted || file == null) return;
-      final name = file.name.toLowerCase();
-      if (file.bytes.isEmpty || !RegExp(r'\.(pdf|jpe?g)$').hasMatch(name)) {
-        _message = 'Selecciona un PDF o JPG/JPEG que contenga datos.';
-      } else if (file.bytes.length > widget.maxBytes) {
-        _message = 'El comprobante excede el tamaño permitido.';
-      } else {
-        _file = file;
-        _message = null;
-      }
-    } catch (_) {
-      if (mounted) _message = 'No se pudo abrir el selector de archivos.';
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<bool> _check(FinanzasApi api, _TransferAttempt attempt) async {
-    try {
-      final preview = await DistributionPreview.fetch(api, widget.scope.$2);
-      final row = preview.line(widget.line.id);
-      final receipt = row?.transfer ?? const <String, dynamic>{};
-      if (receipt['solicitud_id'] == attempt.id) {
-        _complete();
-        return false;
-      }
-      if (row == null || receipt.isNotEmpty || row.transferBlock != null) {
-        _attempts.remove(_key);
-        _done = true;
-        _message = receipt.isNotEmpty
-            ? 'La comisión ya tiene una transferencia registrada.'
-            : row?.transferBlock ?? 'La comisión ya no está disponible.';
-        return false;
-      }
-      if (attempt.version != null && row.version != attempt.version) {
-        _attempts.remove(_key);
-        _done = true;
-        _message =
-            'La comisión cambió. Cierra y revisa el importe actualizado.';
-        return false;
-      }
-      _message =
-          'El registro aún no aparece. Puedes consultar de nuevo o reenviar el mismo intento.';
-      return true;
-    } catch (_) {
-      _message =
-          'No se pudo verificar el registro. Consulta nuevamente cuando se restablezca la conexión.';
-      return false;
-    }
-  }
-
-  void _complete() {
-    _attempts.remove(_key);
-    _done = true;
-    _message = 'Transferencia registrada.';
-  }
-
-  Future<void> _submit({bool checkOnly = false}) async {
-    if (_busy || _done) return;
-    final prior = _pending;
-    if (prior == null && (_file == null || _reference.text.trim().isEmpty)) {
-      return;
-    }
-    final api = ref.read(finanzasApiProvider);
-    setState(() {
-      _busy = true;
-      _sent = true;
-      _message = null;
-    });
-    final attempt = prior ??
-        _TransferAttempt(_reference.text.trim(), _file!, widget.line.version);
-    try {
-      if (prior != null) {
-        final canSend = await _check(api, attempt);
-        if (!canSend || checkOnly || !mounted) return;
-      }
-      _attempts[_key] = attempt;
-      final receipt = await api.disperse(
-          commissionId: widget.line.id,
-          idempotencyKey: attempt.id,
-          reference: attempt.reference,
-          bytes: attempt.file.bytes,
-          fileName: attempt.file.name,
-          version: attempt.version);
-      if (receipt['comision_id'] != widget.line.id ||
-          receipt['idempotency_key'] != attempt.id) {
-        throw const FormatException('Respuesta de transferencia incompleta.');
-      }
-      _complete();
-    } catch (error) {
-      _message = distributionError(error);
-      if (_uncertain(error) ||
-          error is DioException && error.response?.statusCode == 409) {
-        await _check(api, attempt);
-      } else if (prior == null &&
-          error is DioException &&
-          error.response?.statusCode != 401) {
-        _attempts.remove(_key);
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final pending = _pending != null;
-    final reference = _reference.text.trim();
-    return PopScope(
-      canPop: !_busy && !_sent,
-      child: AppDialog(
-        title: 'Registrar transferencia',
-        description:
-            'Registra una transferencia efectuada fuera de H3GA Finanzas.',
-        actions: [
-          TextButton(
-              onPressed: _busy ? null : () => Navigator.pop(context, _sent),
-              child: Text(_sent || pending ? 'Cerrar' : 'Cancelar')),
-          if (pending)
-            OutlinedButton(
-                onPressed: _busy ? null : () => _submit(checkOnly: true),
-                child: const Text('Consultar resultado')),
-          if (!_done)
-            FilledButton(
-              onPressed: _busy ||
-                      _file == null ||
-                      reference.isEmpty ||
-                      reference.length > 120
-                  ? null
-                  : () => _submit(),
-              child: Text(pending
-                  ? 'Reenviar mismo intento'
-                  : 'Registrar transferencia'),
-            ),
-        ],
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${widget.line.concept} · ${widget.line.receiver}'),
-          Text(MoneyFormatter.format(widget.line.amount)),
-          TextField(
-              controller: _reference,
-              readOnly: _busy || pending || _done,
-              maxLength: 120,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                  labelText: 'Referencia de transferencia')),
-          Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                  onPressed: _busy || pending || _done ? null : _pick,
-                  icon: const Icon(Icons.attach_file),
-                  label: const Text('Adjuntar comprobante'))),
-          if (_file != null) Text(_file!.name),
-          if (_busy) const LinearProgressIndicator(),
-          if (_message != null) Text(_message!),
-        ]),
-      ),
-    );
-  }
 }

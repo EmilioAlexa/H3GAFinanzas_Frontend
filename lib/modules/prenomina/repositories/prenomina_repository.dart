@@ -15,27 +15,38 @@ class PrenominaRepository {
     for (final record in records) {
       final row = await api!.detail('/finanzas/prenominas/${record['id']}');
       final cut = apiMap(row['cortes_financieros']);
-      for (final raw in row['detalle_prenomina'] as List) {
+      for (final raw in row['detalle_prenomina'] as List? ?? const []) {
         final detail = apiMap(raw);
         final concept =
             apiText(apiMap(detail['conceptos_dispersion'])['nombre']);
-        // Referidor identity is deliberately not consumed under stage 5 scope.
+        final person =
+            apiMap(detail['clientes_receptor'] ?? detail['usuarios']);
+        final receiver = apiMap(detail['receptores_dispersion']);
+        final name = [
+          apiText(detail['receptor_nombre_snapshot']),
+          [
+            person['nombre'],
+            person['apellido_paterno'],
+            person['apellido_materno']
+          ].whereType<String>().join(' '),
+          apiText(receiver['nombre_externo']),
+        ].map((part) => part.trim()).firstWhere((part) => part.isNotEmpty,
+            orElse: () => 'Receptor sin nombre histórico');
 
         recipients.add(PrenominaModel(
             id: '${row['id']}/${detail['id']}',
             payrollId: apiText(row['id']),
-            backendTotal: Decimal.parse(
+            backendTotal: Decimal.tryParse(
                 apiText(detail['monto_referencial'] ?? detail['monto_total'])),
             cutId: apiText(row['corte_id']),
             cutName: apiText(cut['numero_corte']),
             period: FinancialDateFormat.cutPeriod(
                 cut['fecha_inicio'], cut['fecha_fin']),
             createdAt: row['creado_en'] as String?,
-            recipientId: apiText(
-                detail['receptor_dispersion_id'] ?? detail['beneficiario_id']),
-            recipient: concept == 'Referidor'
-                ? 'Referidor (concepto general; snapshot historico)'
-                : apiText(detail['receptor_nombre_snapshot']),
+            recipientId: apiText(detail['receptor_cliente_id'] ??
+                detail['beneficiario_id'] ??
+                detail['receptor_dispersion_id']),
+            recipient: name,
             position: concept,
             status: apiText(apiMap(row['estados_prenomina'])['nombre']),
             movements: (detail['comisiones'] as List? ?? const []).map((raw) {

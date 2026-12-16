@@ -13,6 +13,7 @@ import 'package:h3ga_finanzas/modules/cortes/models/cut_history_model.dart';
 import 'package:h3ga_finanzas/modules/cortes/models/cut_model.dart';
 import 'package:h3ga_finanzas/modules/cortes/models/cut_movement_model.dart';
 import 'package:h3ga_finanzas/modules/cortes/views/pages/corte_detalle_page.dart';
+import 'package:h3ga_finanzas/modules/cortes/views/pages/corte_preparacion_page.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 void main() {
@@ -79,6 +80,33 @@ void main() {
     expect(calls, 2);
     expect(find.text('Cancelado'), findsOneWidget);
   }, tags: 'api-mode');
+
+  testWidgets('pending commission warning disables cut generation', (tester) async {
+    await initializeDateFormatting('es_MX');
+    _viewport(tester, 390);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authControllerProvider.overrideWith((_) => _Auth()),
+        corteDetailProvider.overrideWith((ref, id) async => _cut(
+              state: 'En preparación',
+              canGenerate: false,
+              generationBlockMessage:
+                  'No se puede generar el corte todavía. Revisa las dispersiones pendientes.',
+            )),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.light,
+        home: const Scaffold(body: CortePreparacionPage(cutId: 'cut')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Revisa las dispersiones pendientes'), findsOneWidget);
+    final confirm = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Confirmar preparación'),
+    );
+    expect(confirm.onPressed, isNull);
+    expect(tester.takeException(), isNull);
+  }, tags: 'api-mode');
 }
 
 void _viewport(WidgetTester tester, double width) {
@@ -97,7 +125,12 @@ Widget _app(CutModel Function() load) => ProviderScope(
             theme: AppTheme.light,
             home: const Scaffold(body: CorteDetallePage(cutId: 'cut'))));
 
-CutModel _cut({bool hasPayments = false}) {
+CutModel _cut({
+  bool hasPayments = false,
+  String? state,
+  bool canGenerate = true,
+  String? generationBlockMessage,
+}) {
   final amount = hasPayments ? Decimal.fromInt(100) : Decimal.zero;
   return CutModel(
       id: 'cut',
@@ -106,7 +139,7 @@ CutModel _cut({bool hasPayments = false}) {
       periodEndExclusive: DateTime.parse('2026-11-20T05:00:00Z'),
       createdAt: DateTime.utc(2026, 11, 13),
       responsible: 'Actor de prueba',
-      status: hasPayments ? 'Cerrado' : 'Cancelado',
+      status: state ?? (hasPayments ? 'Cerrado' : 'Cancelado'),
       totalAmount: amount,
       commissionAmount: amount,
       includedCount: hasPayments ? 1 : 0,
@@ -150,7 +183,9 @@ CutModel _cut({bool hasPayments = false}) {
               actor: 'Actor de prueba',
               at: DateTime.parse('2026-11-14T09:59:00Z'),
               comment: 'Cierre de prueba'),
-      ]);
+      ],
+      canGenerate: canGenerate,
+      generationBlockMessage: generationBlockMessage);
 }
 
 class _Auth extends AuthController {

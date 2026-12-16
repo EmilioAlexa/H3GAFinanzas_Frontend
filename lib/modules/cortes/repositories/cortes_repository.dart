@@ -13,6 +13,52 @@ class CortesRepository {
   CortesRepository({this.api});
   final FinanzasApi? api;
   DateTime? _retryAt;
+
+  String userFacingWriteError(Object error) {
+    if (error is DioException) {
+      final status = error.response?.statusCode;
+      if (status == 409) {
+        final body = error.response?.data;
+        final raw = body is Map ? body['message'] : null;
+        final message = raw is String
+            ? raw
+            : raw is List
+                ? raw.whereType<String>().join(' ')
+                : '';
+        final normalized = message.toLowerCase();
+          if ((normalized.contains('existe un corte') ||
+                  normalized.contains('ya existe un corte')) &&
+              (normalized.contains('periodo') ||
+                  normalized.contains('período'))) {
+          return 'Ya existe un corte para este período. Se actualizó el listado; consulta el corte existente.';
+        }
+        if (normalized.contains('dispers') ||
+            normalized.contains('distribución pendiente')) {
+          return message.isEmpty
+              ? 'Hay dispersiones pendientes de confirmar. Revisa los pagos del período antes de continuar.'
+              : message;
+        }
+        if (normalized.contains('reservad')) {
+          return 'Uno o más pagos ya están reservados por otro corte. Actualiza la preparación y consulta el corte relacionado.';
+        }
+        return message.isNotEmpty
+            ? message
+            : 'No se pudo completar la operación porque el corte cambió. Actualiza la información e inténtalo de nuevo.';
+      }
+      if (error.response == null) {
+        return 'No se pudo conectar con el servidor. Comprueba la conexión e inténtalo de nuevo.';
+      }
+      if (status == 400) {
+        final body = error.response?.data;
+        final raw = body is Map ? body['message'] : null;
+        if (raw is String) return raw;
+        if (raw is List) return raw.whereType<String>().join(' ');
+        return 'Los datos del período no son válidos. Revisa la fecha seleccionada.';
+      }
+      return 'No se pudo guardar el corte. Actualiza la información e inténtalo de nuevo.';
+    }
+    return error is StateError ? error.message : 'No se pudo guardar el corte.';
+  }
   Future<T> _read<T>(Future<T> Function() operation) async {
     if (_retryAt != null && DateTime.now().isBefore(_retryAt!)) {
       throw StateError(
@@ -87,6 +133,7 @@ class CortesRepository {
     final included = apiMap(preparation?['incluidos']);
     final excluded = apiMap(preparation?['excluidos']);
     final previewCommissions = apiMap(preparation?['comisiones_relacionadas']);
+    final generationBlock = preparation?['bloqueo_generacion'];
     final movements = <CutMovementModel>[
       if (preparation == null)
         for (final row in (r['detalle_corte'] as List? ?? const []).map(apiMap))
@@ -118,6 +165,13 @@ class CortesRepository {
             summary['cantidad_comisiones']) as int?,
         closedAt: DateTime.tryParse(apiText(r['cerrado_en'])),
         hasPreview: preparation != null,
+        canGenerate: preparation == null
+            ? true
+            : (preparation['puede_generar'] as bool? ?? true),
+        generationBlockMessage:
+            generationBlock is String && generationBlock.trim().isNotEmpty
+                ? generationBlock
+                : null,
         includedCount:
             (included['cantidad'] ?? summary['cantidad_pagos']) as int,
         excludedCount: excluded['cantidad'] as int? ?? 0,

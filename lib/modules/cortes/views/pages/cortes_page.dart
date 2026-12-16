@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -456,9 +457,13 @@ class _CortesPageState extends ConsumerState<CortesPage> {
           );
       if (context.mounted) context.go('/cortes/${cut.id}/preparacion');
     } catch (error) {
+      final repository = ref.read(cortesRepositoryProvider);
+      if (error is DioException && error.response?.statusCode == 409) {
+        await ref.read(cortesControllerProvider.notifier).load();
+      }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
+          SnackBar(content: Text(repository.userFacingWriteError(error))),
         );
       }
     }

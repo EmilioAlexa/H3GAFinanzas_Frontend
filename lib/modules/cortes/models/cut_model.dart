@@ -24,6 +24,8 @@ class CutModel {
     this.commissionCount,
     this.closedAt,
     this.hasPreview = false,
+    this.canGenerate = true,
+    this.generationBlockMessage,
   });
 
   final String id;
@@ -47,6 +49,8 @@ class CutModel {
   final int? commissionCount;
   final DateTime? closedAt;
   final bool hasPreview;
+  final bool canGenerate;
+  final String? generationBlockMessage;
 
   DateTime get periodEndInclusive =>
       periodEndExclusive.subtract(const Duration(days: 1));
@@ -83,5 +87,7 @@ class CutModel {
         commissionCount: commissionCount,
         closedAt: closedAt,
         hasPreview: hasPreview,
+        canGenerate: canGenerate,
+        generationBlockMessage: generationBlockMessage,
       );
 }

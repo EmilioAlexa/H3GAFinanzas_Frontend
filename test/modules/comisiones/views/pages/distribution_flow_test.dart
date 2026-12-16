@@ -20,6 +20,31 @@ import 'package:h3ga_finanzas/modules/comisiones/views/pages/comision_detalle_pa
 import 'package:h3ga_finanzas/modules/comisiones/views/widgets/distribution_actions.dart';
 
 void main() {
+  testWidgets('elige explícitamente un pago y muestra cuál está bloqueado',
+      (tester) async {
+    final api = _Api()
+      ..candidatePayments = [
+        {
+          'pago_id': 'payment',
+          'fecha': '2026-12-13T20:30:00Z',
+          'monto': '500.00'
+        },
+        {
+          'pago_id': 'protected',
+          'fecha': '2026-12-13T20:30:00Z',
+          'monto': '300.00',
+          'motivo': 'Corte Cerrado'
+        },
+      ];
+    await _open(tester, api, navigation: true, directConfiguration: true);
+    await _tap(tester, find.text('Guardar configuración del contrato'));
+    expect(find.textContaining('Corte Cerrado'), findsOneWidget);
+    expect(api.settings, isEmpty);
+    await _tap(tester, find.text(r'$500.00'));
+    expect(api.settings.single['pago_id'], 'payment');
+    expect(api.settings.single['solicitud_id'], isNotNull);
+  }, tags: 'api-mode');
+
   for (final status in [400, 403, 404, 409, 500]) {
     testWidgets(
         'configuration reports HTTP $status without a version diagnosis',
@@ -176,10 +201,8 @@ void main() {
       expect(_filled(tester, 'Confirmar').onPressed, isNull);
       expect(find.textContaining('Pago reservado en un corte'), findsWidgets);
       await _tap(tester, find.text('Cancelar'));
-      await _tap(tester, find.text('Registrar transferencia'));
-      await _tap(tester, find.text('Adjuntar comprobante'));
-      expect(find.text('fixture.pdf'), findsOneWidget);
-      await _tap(tester, find.text('Cancelar'));
+      expect(find.text('Registrar transferencia'), findsNothing);
+      expect(find.text('Adjuntar comprobante'), findsNothing);
       await _tap(tester, find.text('Confirmar dispersión individual'));
       expect(_filled(tester, 'Confirmar').onPressed, isNotNull);
       await _tap(tester, find.text('Cancelar'));
@@ -265,32 +288,17 @@ void main() {
   }, tags: 'api-mode');
 
   testWidgets(
-      'transfer reopens with original reference, file and key; downloads via API',
+      'transferencia histórica visible y descarga disponible sin alta bancaria',
       (tester) async {
-    final api = _Api()..dropTransfer = true;
+    final api = _Api()
+      ..receipt = {
+        'id': 'receipt',
+        'referencia': 'HISTORICA',
+        'extension': 'pdf'
+      };
     final files = await _open(tester, api);
-    await _tap(tester, find.text('Registrar transferencia'));
-    expect(_filled(tester, 'Registrar transferencia').onPressed, isNull);
-    await tester.enterText(find.byType(TextField), ' REF-SINTETICA ');
-    await _tap(tester, find.text('Adjuntar comprobante'));
-    await _tap(
-        tester, find.widgetWithText(FilledButton, 'Registrar transferencia'));
-    expect(api.uploads.single.fields.toMap()['referencia_transferencia'],
-        'REF-SINTETICA');
-    expect(api.uploads.single.files.single.value.contentType.toString(),
-        'application/pdf');
-    await _tap(tester, find.text('Cerrar'));
-    api.dropTransfer = false;
-    await _tap(tester, find.text('Registrar transferencia'));
-    expect(find.text('fixture.pdf'), findsOneWidget);
-    expect(find.text(' REF-SINTETICA '), findsNothing);
-    expect(find.text('REF-SINTETICA'), findsOneWidget);
-    await _tap(tester, find.text('Reenviar mismo intento'));
-    expect(api.uploads, hasLength(2));
-    expect(api.uploads.first.fields.toMap(), api.uploads.last.fields.toMap());
-    expect(api.posts, isEmpty);
-    expect(find.text('Transferencia registrada.'), findsOneWidget);
-    await _tap(tester, find.text('Cerrar'));
+    expect(find.text('Registrar transferencia'), findsNothing);
+    expect(api.uploads, isEmpty);
     api.proofMissing = true;
     await _tap(tester, find.text('Ver comprobante'));
     expect(find.text('Comprobante de transferencia'), findsOneWidget);
@@ -335,10 +343,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   }, tags: 'api-mode');
-}
-
-extension on List<MapEntry<String, String>> {
-  Map<String, String> toMap() => Map.fromEntries(this);
 }
 
 FilledButton _filled(WidgetTester tester, String label) =>
@@ -439,7 +443,7 @@ class _Api {
   bool blockDirector = true;
   bool loseConfirmation = false;
   bool dropConfirmation = false;
-  bool dropTransfer = false;
+  List<Map<String, dynamic>> candidatePayments = [];
   bool failRefresh = false;
   bool proofMissing = false;
   int? confirmationError;
@@ -583,6 +587,8 @@ class _Api {
             'conceptos_dispersion': {'nombre': 'Gerente'}
           },
         ]);
+      case ('GET', '/finanzas/contratos/contract/comisiones/pagos'):
+        success(candidatePayments);
       case ('PUT', '/finanzas/contratos/contract/comisiones'):
         settings.add(Map<String, dynamic>.from(request.data as Map));
         if (pendingConfiguration case final wait?) await wait.future;
@@ -611,21 +617,6 @@ class _Api {
         }
         if (loseConfirmation) return timeout();
         success({'confirmadas': data['comision_ids']});
-      case ('PUT', '/finanzas/comisiones/advisor-line/dispersar'):
-        final upload = request.data as FormData;
-        uploads.add(upload);
-        if (dropTransfer) return timeout();
-        final fields = upload.fields.toMap();
-        receipt = {
-          'id': 'receipt',
-          'referencia': fields['referencia_transferencia'],
-          'solicitud_id': fields['idempotency_key'],
-          'extension': 'pdf'
-        };
-        success({
-          'comision_id': 'advisor-line',
-          'idempotency_key': fields['idempotency_key']
-        });
       case ('GET', '/finanzas/dispersiones-comision/receipt/comprobante'):
         if (proofMissing) return failStatus(404);
         success([37, 80, 68, 70]);

@@ -8,6 +8,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/network/finanzas_api.dart';
+import '../../../../core/utils/financial_date_format.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_dialog.dart';
@@ -288,7 +290,7 @@ class _ComisionConfiguracionPageState
                 final save = FilledButton(
                   onPressed: _saving || !_canSave(payment)
                       ? null
-                      : () => _save(session, payment),
+                      : () => _choosePayment(session, payment),
                   child: _saving
                       ? const SizedBox(
                           width: 18,
@@ -690,12 +692,86 @@ class _ComisionConfiguracionPageState
     );
   }
 
-  Future<void> _save(
+  Future<void> _choosePayment(
       AuthSessionModel session, CommissionPaymentModel payment) async {
+    if (AppEnv.demoMode || widget.paymentId != null) {
+      await _save(session, payment);
+      return;
+    }
+    if (_saving) return;
+    setState(() => _saving = true);
+    String? selection;
+    try {
+      final response = await ref
+          .read(finanzasApiProvider)
+          .dio
+          .get<List<dynamic>>(
+              '/finanzas/contratos/${payment.contractId}/comisiones/pagos');
+      if (!mounted) return;
+      setState(() => _saving = false);
+      final rows = response.data!.map(apiMap).toList();
+      if (rows.isEmpty) {
+        selection = '';
+      } else {
+        selection = await showDialog<String>(
+          context: context,
+          builder: (context) => AppDialog(
+            title: 'Aplicar configuración',
+            description:
+                'Elige un pago Validado para actualizar su distribución con los porcentajes del formulario.',
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancelar')),
+              TextButton(
+                  onPressed: () => Navigator.pop(context, ''),
+                  child: const Text('Solo próximos pagos')),
+            ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final row in rows)
+                  ListTile(
+                    title: Text(MoneyFormatter.format(
+                        Decimal.parse(apiText(row['monto'])))),
+                    subtitle: Text([
+                      FinancialDateFormat.instant(row['fecha']),
+                      if (row['referencia'] != null) apiText(row['referencia']),
+                      apiText(row['pago_id']),
+                      if (row['motivo'] != null) apiText(row['motivo']),
+                    ].join(' · ')),
+                    enabled: row['motivo'] == null,
+                    trailing: row['motivo'] == null
+                        ? const Icon(Icons.chevron_right)
+                        : const Icon(Icons.lock_outline),
+                    onTap: row['motivo'] == null
+                        ? () => Navigator.pop(context, apiText(row['pago_id']))
+                        : null,
+                  ),
+              ],
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(distributionError(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (!mounted || selection == null) return;
+    await _save(session, payment,
+        paymentId: selection.isEmpty ? null : selection);
+  }
+
+  Future<void> _save(AuthSessionModel session, CommissionPaymentModel payment,
+      {String? paymentId}) async {
     if (_saving || !_canSave(payment)) return;
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     final lines = List<CommissionLineModel>.unmodifiable(_draft);
-    final selectedId = widget.paymentId;
+    final selectedId = widget.paymentId ?? paymentId;
     final attempt = jsonEncode([
       selectedId,
       for (final line in lines)

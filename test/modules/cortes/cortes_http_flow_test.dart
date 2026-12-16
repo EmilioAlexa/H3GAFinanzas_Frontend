@@ -239,6 +239,47 @@ void main() {
     expect(controller.state.requireValue, isEmpty);
   });
 
+  test('409 period duplicate is translated into a clear, non-technical message',
+      () {
+    final error = DioException(
+      requestOptions: RequestOptions(path: '/finanzas/cortes'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/finanzas/cortes'),
+        statusCode: 409,
+        data: {
+          'message':
+              'Ya existe un corte no cancelado para el período seleccionado. Consulta el corte existente desde el listado.',
+          'statusCode': 409,
+        },
+      ),
+      type: DioExceptionType.badResponse,
+    );
+    final message = CortesRepository().userFacingWriteError(error);
+    expect(message, contains('Ya existe un corte para este período'));
+    expect(message, isNot(contains('DioException')));
+    expect(message, isNot(contains('status code')));
+  });
+
+  test('409 distribution conflict keeps the server reason readable', () {
+    final error = DioException(
+      requestOptions: RequestOptions(path: '/finanzas/cortes/cut/generar'),
+      response: Response(
+        requestOptions: RequestOptions(path: '/finanzas/cortes/cut/generar'),
+        statusCode: 409,
+        data: {
+          'message':
+              'No se puede generar el corte todavía. 1 pago(s) Validados aún requieren configurar o confirmar su distribución.',
+          'pagos': [
+            {'cantidad_comisiones_pendientes': 2, 'monto_pendiente': '15.00'}
+          ],
+        },
+      ),
+      type: DioExceptionType.badResponse,
+    );
+    expect(CortesRepository().userFacingWriteError(error),
+        contains('requieren configurar o confirmar su distribución'));
+  });
+
   test('failed detail refresh cannot lose a successful POST or resend it',
       () async {
     var posts = 0;

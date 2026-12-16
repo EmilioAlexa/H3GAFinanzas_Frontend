@@ -69,7 +69,11 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
     final total = filtered.fold(Decimal.zero, (sum, item) => sum + item.total);
     final ops =
         filtered.fold<int>(0, (sum, item) => sum + item.movements.length);
-    final people = filtered.length;
+    final people = filtered
+        .map((item) => item.recipientId)
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .length;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppTheme.space6),
@@ -96,7 +100,7 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
               AppMetricCard(
                 label: 'Personas receptoras',
                 value: '$people',
-                detail: 'En el corte seleccionado',
+                detail: 'En los registros mostrados',
                 icon: Icons.people_outline,
               ),
               AppMetricCard(
@@ -329,6 +333,23 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
       );
 
   Widget _cuts(List<PrenominaModel> items) {
+    if (!AppEnv.demoMode) {
+      final result = ref.watch(cortesControllerProvider);
+      if (result.isLoading) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (result.hasError || result.valueOrNull == null) {
+        return AppStatePanel(
+          icon: Icons.cloud_off_outlined,
+          title: 'No se pudieron cargar los cortes',
+          message: 'Vuelve a consultar los cortes financieros.',
+          action: TextButton(
+            onPressed: () => ref.invalidate(cortesControllerProvider),
+            child: const Text('Reintentar'),
+          ),
+        );
+      }
+    }
     final cuts = AppEnv.demoMode
         ? PrenominaDemoFixtures.cuts
         : (ref.watch(cortesControllerProvider).valueOrNull ?? [])
@@ -339,14 +360,17 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
                     c.periodStart, c.periodEndExclusive),
                 status: c.status,
                 people: 0,
-                operations: c.includedCount,
-                total: c.commissionAmount,
+                operations: 0,
+                total: Decimal.zero,
                 generated: items.any((i) => i.cutId == c.id)))
             .toList();
     return _panel(
       title: 'Pagos semanales por corte',
-      subtitle: 'Importes a personas concentrados por corte semanal.',
+      subtitle:
+          'Consulta el período, los receptores y el total referencial de cada corte.',
       children: [
+        if (cuts.isEmpty)
+          const ListTile(title: Text('No hay cortes financieros disponibles.')),
         for (final cut in cuts)
           Builder(builder: (context) {
             final recipients =
@@ -362,19 +386,32 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
               (sum, item) => sum + item.total,
             );
             final displayTotal = recipients.isEmpty ? cut.total : total;
-            final displayPeople =
-                recipients.isEmpty ? cut.people : recipients.length;
+            final displayPeople = recipients.isEmpty
+                ? cut.people
+                : recipients
+                    .map((item) => item.recipientId)
+                    .where((id) => id.isNotEmpty)
+                    .toSet()
+                    .length;
+            final operations = AppEnv.demoMode
+                ? cut.operations
+                : recipients
+                    .expand((item) => item.movements)
+                    .map((item) => item.id)
+                    .toSet()
+                    .length;
+            final hasTotal = AppEnv.demoMode || recipients.isNotEmpty;
             return ListTile(
               title: Text(cut.name,
                   style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text(
-                  '${cut.period} · $displayPeople personas · ${cut.operations} operaciones'),
+                  '${cut.period} · Corte ${cut.status}${hasTotal ? ' · $displayPeople receptores · $operations movimientos' : ''}'),
               leading: const Icon(Icons.calendar_month_outlined),
               trailing: Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: AppTheme.space2,
                 children: [
-                  Text(MoneyFormatter.format(displayTotal)),
+                  if (hasTotal) Text(MoneyFormatter.format(displayTotal)),
                   AppBadge(
                     label: status,
                     tone: prenominaTone(status),
@@ -382,7 +419,7 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
                   const Icon(Icons.chevron_right),
                 ],
               ),
-              onTap: recipients.isEmpty
+              onTap: !AppEnv.demoMode || recipients.isEmpty
                   ? () => context.go('/prenomina/preparacion/${cut.id}')
                   : () => context.go(
                       '/prenomina/detalle/${Uri.encodeComponent(recipients.first.id)}'),
@@ -403,21 +440,25 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
           border: Border.all(color: AppTheme.line),
           boxShadow: AppTheme.elevation,
         ),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.all(AppTheme.space4),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: Theme.of(context).textTheme.titleLarge),
-              Text(subtitle,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: AppTheme.muted)),
-            ]),
-          ),
-          ...children,
-        ]),
+        child: Material(
+          type: MaterialType.transparency,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.all(AppTheme.space4),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.titleLarge),
+                    Text(subtitle,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(color: AppTheme.muted)),
+                  ]),
+            ),
+            ...children,
+          ]),
+        ),
       );
 }

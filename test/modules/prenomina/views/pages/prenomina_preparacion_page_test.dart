@@ -94,6 +94,89 @@ void main() {
     expect(catalogCalls, 0);
   });
 
+  for (final width in [390.0, 768.0, 1024.0, 1366.0, 1920.0]) {
+    testWidgets('corte generado con receptores homónimos a $width px',
+        tags: 'api-mode', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 840);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      var requests = 0;
+      await _open(tester, (options, handler) {
+        requests++;
+        expect(options.path, '/finanzas/cortes/cut/prenomina/preparacion');
+        handler.resolve(Response(requestOptions: options, data: _generated));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Prenómina del corte'), findsOneWidget);
+      expect(find.text('Mismo nombre'), findsNWidgets(2));
+      await tester.ensureVisible(find.text('Mismo nombre').first);
+      await tester.tap(find.text('Mismo nombre').first);
+      await tester.pumpAndSettle();
+      expect(find.text('RECIBO-A'), findsOneWidget);
+      expect(find.text('RECIBO-B'), findsNothing);
+      expect(find.text('Generar prenómina'), findsNothing);
+      expect(requests, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('corte vacío explica el impedimento sin cargar el catálogo',
+      tags: 'api-mode', (tester) async {
+    final paths = <String>[];
+    await _open(tester, (options, handler) {
+      paths.add(options.path);
+      handler.resolve(Response(requestOptions: options, data: {
+        ..._preview,
+        'impedimento_generacion':
+            'Este corte todavía no contiene movimientos elegibles para Prenómina.',
+      }));
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('no contiene movimientos elegibles'),
+        findsOneWidget);
+    expect(find.text('Generar prenómina'), findsNothing);
+    expect(paths, ['/finanzas/cortes/cut/prenomina/preparacion']);
+  });
+
+  testWidgets('una respuesta perdida se concilia con la prenómina del corte',
+      tags: 'api-mode', (tester) async {
+    var posts = 0;
+    await _open(tester, (options, handler) {
+      if (options.method == 'POST') {
+        posts++;
+        handler.reject(DioException(
+            requestOptions: options, type: DioExceptionType.receiveTimeout));
+        return;
+      }
+      final data = options.path.endsWith('/estados-prenomina')
+          ? [
+              {'id': 21, 'nombre': 'Generada'}
+            ]
+          : posts == 0
+              ? ({..._generated}..remove('prenomina'))
+              : _generated;
+      handler.resolve(Response(requestOptions: options, data: data));
+    });
+    await tester.pumpAndSettle();
+    final dropdown = find.byType(DropdownButtonFormField<String>);
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Generada').last);
+    await tester.pumpAndSettle();
+    final generate = find.text('Generar prenómina').last;
+    await tester.ensureVisible(generate);
+    await tester.tap(generate);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar'));
+    await tester.pumpAndSettle();
+    expect(posts, 1);
+    expect(find.text('Prenómina del corte'), findsOneWidget);
+    expect(
+        find.text('La prenómina del corte está disponible.'), findsOneWidget);
+  });
+
   testWidgets('a forbidden preview shows a permission message',
       tags: 'api-mode', (tester) async {
     await _open(tester, (options, handler) {
@@ -109,6 +192,42 @@ void main() {
         findsOneWidget);
   });
 }
+
+final _generated = {
+  ..._preview,
+  'prenomina': {
+    'id': 'nomina',
+    'estado': 'Generada',
+    'creado_en': '2026-12-16T12:00:00Z'
+  },
+  'total_referencial': '30.30',
+  'comisiones_elegibles': 2,
+  'por_receptor': [
+    for (final (id, amount) in [('A', '10.10'), ('B', '20.20')])
+      {
+        'receptor_cliente_id': id,
+        'receptor': 'Mismo nombre',
+        'destino': 'Referidor',
+        'comision_ids': [id],
+        'monto_referencial': amount,
+      },
+  ],
+  'movimientos': [
+    for (final (id, amount) in [('A', '10.10'), ('B', '20.20')])
+      {
+        'comision_id': id,
+        'concepto': 'Referidor',
+        'monto_base': '100.00',
+        'porcentaje_aplicado': amount,
+        'monto_referencial': amount,
+        'pago': {
+          'id': 'pago-$id',
+          'folio_recibo': 'RECIBO-$id',
+          'contratos': {'folio': 'CON-$id'}
+        },
+      },
+  ],
+};
 
 Future<void> _open(
   WidgetTester tester,

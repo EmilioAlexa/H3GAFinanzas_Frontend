@@ -115,6 +115,13 @@ class CortePreparacionPage extends ConsumerWidget {
           ]);
         }),
         const SizedBox(height: AppTheme.space4),
+        if (cut.generationBlockMessage != null) ...[
+          AppNotice(
+            text: cut.generationBlockMessage!,
+            type: AppNoticeType.warning,
+          ),
+          const SizedBox(height: AppTheme.space4),
+        ],
         if (cut.status == 'En preparación')
           _actionBanner(context, ref, session, cut),
         if (cut.status != 'En preparación')
@@ -333,7 +340,7 @@ class CortePreparacionPage extends ConsumerWidget {
               runSpacing: AppTheme.space3,
               children: [
                 FilledButton.icon(
-                  onPressed: () => _confirmTransition(
+                  onPressed: cut.canGenerate ? () => _confirmTransition(
                     context,
                     ref,
                     session,
@@ -343,7 +350,7 @@ class CortePreparacionPage extends ConsumerWidget {
                     description:
                         'El corte quedará listo para continuar el proceso.',
                     successMessage: 'Corte abierto.',
-                  ),
+                  ) : null,
                   icon: const Icon(Icons.check),
                   label: const Text('Confirmar preparación'),
                 ),
@@ -431,7 +438,11 @@ class CortePreparacionPage extends ConsumerWidget {
       } catch (error) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(error.toString())),
+            SnackBar(
+              content: Text(ref
+                  .read(cortesRepositoryProvider)
+                  .userFacingWriteError(error)),
+            ),
           );
         }
       }
