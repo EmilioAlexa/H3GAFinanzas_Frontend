@@ -137,9 +137,11 @@ class _ReportOverview extends ConsumerWidget {
             ),
             AppMetricCard(
               label: 'Variación',
-              value: income.serverCalculated && income.variation == null
-                  ? 'Sin base comparable'
-                  : '${variation >= Decimal.zero ? '+' : ''}${variation.toStringAsFixed(1)}%',
+              value: !filters.compare
+                  ? 'Sin comparar'
+                  : income.serverCalculated && income.variation == null
+                      ? 'No calculable'
+                      : '${variation >= Decimal.zero ? '+' : ''}${variation.toStringAsFixed(1)}%',
               detail: 'vs. periodo anterior',
               icon: Icons.trending_up,
               tone: AppMetricTone.info,
@@ -300,8 +302,10 @@ class _ReportDetail extends ConsumerWidget {
                     report.comparisonTotal != null &&
                     (!report.serverCalculated || report.variation != null)
                 ? '${(report.variation ?? _variation(report.total, report.comparisonTotal!)).toStringAsFixed(1)}%'
-                : 'Sin comparar',
-            detail: 'Periodo anterior de igual duración',
+                : filters.compare && report.comparisonTotal != null
+                    ? 'No calculable'
+                    : 'Sin comparar',
+            detail: 'Periodo equivalente anterior',
             icon: Icons.compare_arrows,
             tone: AppMetricTone.info,
           );
@@ -796,7 +800,7 @@ Widget _detailTable(
         AppDataColumn(
             label: 'Servicio', value: (row) => Text(row.service ?? '—')),
         AppDataColumn(
-            label: 'Porcentaje',
+            label: '% del total IMSS',
             numeric: true,
             showOnMedium: false,
             value: (row) =>
@@ -1096,7 +1100,7 @@ String _tableSubtitle(ReportType type) => switch (type) {
       ReportType.comisionesDestino =>
         'El estado de dispersión se conserva por movimiento.',
       ReportType.comisionesTipoVenta =>
-        'Otros contratos se agrupan como sin tipo registrado.',
+        'M10, M40 y M40R aparecen como No aplica; APD sin tipo queda identificado.',
       ReportType.imss => 'Solo M10, M40 y M40 Retroactiva.',
       ReportType.pagosMetodo =>
         'Solo pagos validados; pagos programados no se incluyen.',

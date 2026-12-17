@@ -97,9 +97,29 @@ class UsuariosRepository {
     try {
       await _dio!.delete<void>('/usuarios/$id');
     } on DioException catch (error) {
-      throw _apiException(
-          error, 'No se pudo eliminar el usuario. Inténtalo de nuevo.');
+      throw UsuariosRepositoryException(_deleteErrorMessage(error));
     }
+  }
+
+  String _deleteErrorMessage(DioException error) {
+    final status = error.response?.statusCode;
+    final data = error.response?.data;
+    final serverMessage = data is Map && data['message'] is String
+        ? (data['message'] as String).trim()
+        : '';
+
+    if (status == 409 && serverMessage.contains('registros asociados')) {
+      return 'No se puede eliminar este usuario porque tiene clientes, contratos, pagos u otros registros asociados. Puedes mantener su cuenta suspendida para conservar la información.';
+    }
+    if (status == 403) {
+      return 'No tienes permisos para eliminar usuarios.';
+    }
+    if (status == 404 && !serverMessage.startsWith('Cannot DELETE')) {
+      return 'El usuario ya no existe o ya fue eliminado.';
+    }
+
+    // No exponer texto de rutas inexistentes, Dio, SQL ni excepciones internas.
+    return 'No se pudo eliminar el usuario en este momento. Inténtalo de nuevo más tarde.';
   }
 
   UsuariosRepositoryException _apiException(

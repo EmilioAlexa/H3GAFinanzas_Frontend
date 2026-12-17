@@ -43,7 +43,7 @@ class ReportIncomeChart extends StatelessWidget {
         .toList();
     final previousPoints = filters.compare &&
             points.isNotEmpty &&
-            report.comparisonPoints.length == points.length
+            report.comparisonPoints.isNotEmpty
         ? report.comparisonPoints
         : const <ReportPointModel>[];
     final previousLabels = previousPoints
@@ -184,7 +184,14 @@ class ReportIncomeChart extends StatelessWidget {
                 LineChartBarData(
                   spots: [
                     for (final (index, point) in previousPoints.indexed)
-                      FlSpot(index.toDouble(), point.amount.toDouble())
+                      FlSpot(
+                        _comparisonSpotX(
+                          index,
+                          previousPoints.length,
+                          points.length,
+                        ),
+                        point.amount.toDouble(),
+                      )
                   ],
                   color: AppTheme.infoBase,
                   barWidth: 3,
@@ -284,10 +291,16 @@ class ReportIncomeChart extends StatelessWidget {
                               ? AppTheme.danger
                               : AppTheme.secondaryDark)),
               ]),
-        if (previous == null || variation == null)
+        if (previous == null)
           const Padding(
               padding: EdgeInsets.only(top: 6),
               child: Text('Sin datos suficientes para comparar',
+                  style: TextStyle(color: AppTheme.muted))),
+        if (previous != null && variation == null)
+          const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                  'VariaciÃ³n no calculable: el periodo anterior no tuvo ingresos.',
                   style: TextStyle(color: AppTheme.muted))),
         if (previous != null && report.comparisonPoints.isEmpty)
           const Padding(
@@ -298,6 +311,14 @@ class ReportIncomeChart extends StatelessWidget {
       ]),
     );
   }
+}
+
+double _comparisonSpotX(int index, int seriesLength, int currentLength) {
+  if (seriesLength <= 1) {
+    return currentLength <= 1 ? 0 : (currentLength - 1) / 2;
+  }
+  if (currentLength <= 1) return -1 + 2 * index / (seriesLength - 1);
+  return index * (currentLength - 1) / (seriesLength - 1);
 }
 
 class ReportDistributionChart extends StatefulWidget {

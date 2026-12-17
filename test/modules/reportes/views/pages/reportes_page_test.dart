@@ -77,4 +77,33 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+
+  testWidgets('IMSS percentage column states that it is total participation',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          reportesRepositoryProvider.overrideWith(
+            (ref) => const ReportesRepository(demoMode: true),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: ReportesPage(reportType: ReportType.imss),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('% del total IMSS'), findsOneWidget);
+    expect(find.text('Porcentaje'), findsNothing);
+    expect(tester.takeException(), isNull);
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
 }
