@@ -186,15 +186,19 @@ class _InboxMenu extends ConsumerWidget {
                       return ListTile(
                         key: ValueKey(item.key),
                         dense: true,
-                        leading: Icon(
-                          switch (item.type) {
-                            FinanceNotificationType.rejectedPayment =>
-                              Icons.cancel_outlined,
-                            FinanceNotificationType.overdueSchedule =>
-                              Icons.warning_amber_outlined,
-                            _ => Icons.fact_check_outlined,
-                          },
-                          color: AppTheme.secondaryDark,
+                        leading: Padding(
+                          padding:
+                              const EdgeInsets.only(left: AppTheme.space4),
+                          child: Icon(
+                            switch (item.type) {
+                              FinanceNotificationType.rejectedPayment =>
+                                Icons.cancel_outlined,
+                              FinanceNotificationType.overdueSchedule =>
+                                Icons.warning_amber_outlined,
+                              _ => Icons.fact_check_outlined,
+                            },
+                            color: AppTheme.secondaryDark,
+                          ),
                         ),
                         title: Text(item.type.title,
                             style: TextStyle(
