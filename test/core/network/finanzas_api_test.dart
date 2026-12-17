@@ -21,7 +21,7 @@ void main() {
       ]
     });
   });
-  test('payroll generation requires an explicit existing state identifier',
+  test('payroll generation always creates in preparation without a state id',
       () async {
     final dio = Dio();
     RequestOptions? captured;
@@ -29,10 +29,42 @@ void main() {
       captured = r;
       h.resolve(Response(requestOptions: r, data: {'id': 'payroll'}));
     }));
-    final result = await FinanzasApi(dio).generatePayroll('cut', 9, 'Aprobado');
+    final result = await FinanzasApi(dio).generatePayroll('cut', 'Notas');
     expect(result['id'], 'payroll');
     expect(captured!.path, '/finanzas/cortes/cut/prenomina/generar');
-    expect((captured!.data as Map<String, dynamic>)['estado_id'], 9);
+    expect(captured!.data, {'observaciones': 'Notas'});
+  });
+
+  test('prenómina transitions do not send an unaudited reason', () async {
+    final dio = Dio();
+    final requests = <RequestOptions>[];
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
+      requests.add(r);
+      h.resolve(Response(requestOptions: r, data: {'id': 'payroll'}));
+    }));
+    final api = FinanzasApi(dio);
+
+    await api.payrollAction('payroll-id', 'generada');
+    await api.payrollAction('payroll-id', 'cancelar');
+    await api.payrollAction('payroll-id', 'reactivar');
+    await api.payrollAction('payroll-id', 'observaciones',
+        observations: 'Nota', expectedObservations: 'Anterior');
+
+    expect(requests.map((request) => request.path), [
+      '/finanzas/prenominas/payroll-id/generada',
+      '/finanzas/prenominas/payroll-id/cancelar',
+      '/finanzas/prenominas/payroll-id/reactivar',
+      '/finanzas/prenominas/payroll-id/observaciones',
+    ]);
+    expect(requests[1].data, isEmpty);
+    expect(requests[3].data, {
+      'observaciones': 'Nota',
+      'observaciones_esperadas': 'Anterior',
+    });
+    await expectLater(
+        api.payrollAction('payroll-id', 'cancelar', observations: 'Motivo'),
+        completes);
+    expect(requests.last.data, isEmpty);
   });
 
   test('pagination preserves authorized filters and collects every page',

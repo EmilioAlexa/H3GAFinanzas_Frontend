@@ -350,7 +350,7 @@ class AppShell extends ConsumerWidget {
                       shape: BoxShape.circle,
                     ),
                     child: Text(
-                      '$validationCount',
+                      validationCount > 99 ? '99+' : '$validationCount',
                       style: const TextStyle(
                         color: AppTheme.black,
                         fontSize: 11,

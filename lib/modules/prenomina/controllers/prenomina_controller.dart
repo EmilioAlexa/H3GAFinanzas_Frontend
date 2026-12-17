@@ -50,4 +50,48 @@ class PrenominaController
     _repository.generateDemo(cutId);
     state = AsyncData(_repository.listDemo());
   }
+
+  Future<void> generate(String cutId, String? observations) async {
+    if (demoMode) throw StateError('La generación real no está habilitada en modo demo.');
+    await _repository.generate(cutId, observations);
+    await _reloadAfterMutation();
+  }
+
+  Future<void> markGenerated(String payrollId) async {
+    if (demoMode) throw StateError('La transición real no está habilitada en modo demo.');
+    await _repository.markGenerated(payrollId);
+    await _reloadAfterMutation();
+  }
+
+  Future<void> cancel(String payrollId) async {
+    if (demoMode) throw StateError('La transición real no está habilitada en modo demo.');
+    await _repository.cancel(payrollId);
+    await _reloadAfterMutation();
+  }
+
+  Future<void> reactivate(String payrollId) async {
+    if (demoMode) throw StateError('La transición real no está habilitada en modo demo.');
+    await _repository.reactivate(payrollId);
+    await _reloadAfterMutation();
+  }
+
+  Future<void> updateObservations(
+    String payrollId, {
+    required String? observations,
+    required String? expectedObservations,
+  }) async {
+    if (demoMode) throw StateError('La edición real no está habilitada en modo demo.');
+    await _repository.updateObservations(
+      payrollId,
+      observations: observations,
+      expectedObservations: expectedObservations,
+    );
+    await _reloadAfterMutation();
+  }
+
+  Future<void> _reloadAfterMutation() async {
+    await load();
+    final error = state.hasError ? state.error : null;
+    if (error != null) throw error;
+  }
 }

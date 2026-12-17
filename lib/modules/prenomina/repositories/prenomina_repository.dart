@@ -35,7 +35,6 @@ class PrenominaRepository {
 
         recipients.add(PrenominaModel(
             id: '${row['id']}/${detail['id']}',
-            payrollId: apiText(row['id']),
             backendTotal: Decimal.tryParse(
                 apiText(detail['monto_referencial'] ?? detail['monto_total'])),
             cutId: apiText(row['corte_id']),
@@ -70,6 +69,35 @@ class PrenominaRepository {
     }
     _recipients = recipients;
     return listDemo();
+  }
+
+  Future<void> generate(String cutId, String? observations) async {
+    await api!.generatePayroll(cutId, observations);
+  }
+
+  Future<void> markGenerated(String payrollId) async {
+    await api!.payrollAction(payrollId, 'generada');
+  }
+
+  Future<void> cancel(String payrollId) async {
+    await api!.payrollAction(payrollId, 'cancelar');
+  }
+
+  Future<void> reactivate(String payrollId) async {
+    await api!.payrollAction(payrollId, 'reactivar');
+  }
+
+  Future<void> updateObservations(
+    String payrollId, {
+    required String? observations,
+    required String? expectedObservations,
+  }) async {
+    await api!.payrollAction(
+      payrollId,
+      'observaciones',
+      observations: observations,
+      expectedObservations: expectedObservations,
+    );
   }
 
   List<PrenominaModel> _recipients =

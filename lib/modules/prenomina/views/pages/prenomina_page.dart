@@ -419,10 +419,7 @@ class _PrenominaPageState extends ConsumerState<PrenominaPage> {
                   const Icon(Icons.chevron_right),
                 ],
               ),
-              onTap: !AppEnv.demoMode || recipients.isEmpty
-                  ? () => context.go('/prenomina/preparacion/${cut.id}')
-                  : () => context.go(
-                      '/prenomina/detalle/${Uri.encodeComponent(recipients.first.id)}'),
+              onTap: () => context.go('/prenomina/preparacion/${cut.id}'),
             );
           }),
       ],

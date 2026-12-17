@@ -15,6 +15,8 @@ import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_metric_card.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_state_panel.dart';
+import '../../../auth/controllers/auth_controller.dart';
+import '../../../auth/models/user_role_model.dart';
 import '../../controllers/prenomina_controller.dart';
 import '../../fixtures/prenomina_demo_fixtures.dart';
 import '../../models/prenomina_cut_model.dart';
@@ -34,7 +36,6 @@ class PrenominaPreparacionPage extends ConsumerStatefulWidget {
 
 class _PrenominaPreparacionPageState
     extends ConsumerState<PrenominaPreparacionPage> {
-  static const _demoStates = ['En preparación', 'Preparada'];
   bool _generating = false;
   ({
     PrenominaCutModel cut,
@@ -43,8 +44,6 @@ class _PrenominaPreparacionPageState
     Map<String, dynamic> payroll
   })? _preview;
   int _loadSequence = 0;
-  String? _catalogError;
-  List<Map<String, dynamic>> _states = [];
   String? _loadError;
   @override
   void initState() {
@@ -57,7 +56,6 @@ class _PrenominaPreparacionPageState
     super.didUpdateWidget(oldWidget);
     if (!AppEnv.demoMode && oldWidget.cutId != widget.cutId) {
       _preview = null;
-      _states = [];
       _loadReal();
     }
   }
@@ -71,28 +69,9 @@ class _PrenominaPreparacionPageState
           .detail('/finanzas/cortes/${widget.cutId}/prenomina/preparacion');
       if (!mounted || sequence != _loadSequence) return;
       final parsed = _parsePreview(result);
-      List<Map<String, dynamic>> states = [];
-      String? catalogError;
-      if (!parsed.cut.generated &&
-          parsed.block == null &&
-          parsed.items.isNotEmpty) {
-        try {
-          states = await api.list('/finanzas/catalogos/estados-prenomina');
-          if (states.isEmpty) {
-            catalogError = 'No hay estados de prenómina disponibles.';
-          }
-        } catch (error) {
-          catalogError = _preparationMessage(error);
-        }
-      }
       if (!mounted || sequence != _loadSequence) return;
       setState(() {
         _preview = parsed;
-        _states = states;
-        _catalogError = catalogError;
-        if (!states.any((state) => apiText(state['id']) == _selectedState)) {
-          _selectedState = '';
-        }
       });
     } catch (error) {
       if (mounted && sequence == _loadSequence) {
@@ -199,7 +178,6 @@ class _PrenominaPreparacionPageState
   }
 
   final _observations = TextEditingController();
-  String _selectedState = _demoStates.first;
 
   @override
   void dispose() {
@@ -270,7 +248,7 @@ class _PrenominaPreparacionPageState
             ),
             AppPageHeader(
               eyebrow: 'Corte ${cut.name}',
-              title: generated && !AppEnv.demoMode
+              title: generated
                   ? 'Prenómina del corte'
                   : 'Preparación de prenómina',
               description: AppEnv.demoMode
@@ -328,23 +306,10 @@ class _PrenominaPreparacionPageState
             _reviewPanel(items),
             const SizedBox(height: AppTheme.space4),
             if (generated && !AppEnv.demoMode) ...[
-              Text('Estado: ${apiText(_preview!.payroll['estado'])}'),
-              Text(
-                  'Generada: ${FinancialDateFormat.instant(_preview!.payroll['creado_en'])}'),
-              if (apiText(_preview!.payroll['observaciones']).isNotEmpty)
-                Text(apiText(_preview!.payroll['observaciones'])),
+              _existingPayrollPanel(_preview!.payroll),
             ] else if (items.isNotEmpty &&
                 (AppEnv.demoMode || _preview!.block == null))
-              if (_catalogError != null)
-                AppStatePanel(
-                  icon: Icons.error_outline,
-                  title: 'Estados no disponibles',
-                  message: _catalogError!,
-                  action: TextButton(
-                      onPressed: _loadReal, child: const Text('Reintentar')),
-                )
-              else
-                _generationPanel(generated),
+              _generationPanel(generated),
           ]),
         );
       },
@@ -410,6 +375,203 @@ class _PrenominaPreparacionPageState
     );
   }
 
+  Widget _existingPayrollPanel(Map<String, dynamic> payroll) {
+    final status = apiText(payroll['estado']);
+    final session = ref.watch(authControllerProvider).valueOrNull;
+    final canManage = session?.role == UserRole.administrador ||
+        session?.role == UserRole.administradorFinanciero;
+    final id = apiText(payroll['id']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: AppTheme.space3,
+          runSpacing: AppTheme.space2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            AppBadge(
+              label: 'Prenómina: $status',
+              tone: prenominaTone(status),
+            ),
+            AppBadge(
+              label: 'Corte: ${_preview!.cut.status}',
+              tone: AppBadgeTone.neutral,
+            ),
+            Text(
+                'Generada: ${FinancialDateFormat.instant(payroll['creado_en'])}'),
+          ],
+        ),
+        if (apiText(payroll['observaciones']).isNotEmpty) ...[
+          const SizedBox(height: AppTheme.space2),
+          Text('Observaciones: ${apiText(payroll['observaciones'])}'),
+        ],
+        if (canManage && id.isNotEmpty && status == 'En preparación') ...[
+          const SizedBox(height: AppTheme.space3),
+          Wrap(
+            spacing: AppTheme.space2,
+            runSpacing: AppTheme.space2,
+            children: [
+              OutlinedButton.icon(
+                onPressed:
+                    _generating ? null : () => _editObservations(payroll),
+                icon: const Icon(Icons.edit_note_outlined),
+                label: const Text('Editar observaciones'),
+              ),
+              FilledButton.icon(
+                onPressed:
+                    _generating ? null : () => _confirmGenerated(payroll),
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('Marcar como Generada'),
+              ),
+              TextButton.icon(
+                onPressed: _generating ? null : () => _cancel(payroll),
+                icon: const Icon(Icons.cancel_outlined),
+                label: const Text('Cancelar Prenómina'),
+              ),
+            ],
+          ),
+        ],
+        if (canManage && id.isNotEmpty && status == 'Cancelada') ...[
+          const SizedBox(height: AppTheme.space3),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _generating ? null : () => _reactivate(payroll),
+              icon: const Icon(Icons.restore),
+              label: const Text('Reactivar Prenómina'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _confirmGenerated(Map<String, dynamic> payroll) async {
+    if (await _confirmAction(
+      'Marcar como Generada',
+      'Se conservarán el mismo registro, corte, partidas e importes.',
+    )) {
+      await _performPayrollAction(
+        () => ref.read(prenominaControllerProvider.notifier).markGenerated(
+              apiText(payroll['id']),
+            ),
+      );
+    }
+  }
+
+  Future<void> _cancel(Map<String, dynamic> payroll) async {
+    if (await _confirmAction(
+      'Cancelar Prenómina',
+      'Se conservarán el mismo registro, corte, partidas e importes.',
+    )) {
+      await _performPayrollAction(
+        () => ref.read(prenominaControllerProvider.notifier).cancel(
+              apiText(payroll['id']),
+            ),
+      );
+    }
+  }
+
+  Future<void> _reactivate(Map<String, dynamic> payroll) async {
+    if (await _confirmAction(
+      'Reactivar Prenómina',
+      'Se reutilizará el mismo registro si el corte y las partidas siguen vinculados.',
+    )) {
+      await _performPayrollAction(
+        () => ref.read(prenominaControllerProvider.notifier).reactivate(
+              apiText(payroll['id']),
+            ),
+      );
+    }
+  }
+
+  Future<void> _editObservations(Map<String, dynamic> payroll) async {
+    final observations = TextEditingController(
+      text: apiText(payroll['observaciones']),
+    );
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Editar observaciones'),
+        content: TextField(
+          controller: observations,
+          maxLength: 2000,
+          maxLines: 4,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (accepted == true && mounted) {
+      await _performPayrollAction(
+        () => ref.read(prenominaControllerProvider.notifier).updateObservations(
+              apiText(payroll['id']),
+              observations: observations.text.trim().isEmpty
+                  ? null
+                  : observations.text.trim(),
+              expectedObservations: payroll['observaciones'] as String?,
+            ),
+      );
+    }
+    observations.dispose();
+  }
+
+  Future<bool> _confirmAction(String title, String message) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirmar'),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<void> _performPayrollAction(Future<void> Function() action) async {
+    if (_generating) return;
+    setState(() => _generating = true);
+    try {
+      await action();
+      if (!mounted) return;
+      await _loadReal();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Prenómina actualizada.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      final response = error is DioException ? error.response : null;
+      final message =
+          response == null ? null : apiMap(response.data)['message'];
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message is String && message.isNotEmpty
+              ? message
+              : _preparationMessage(error)),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _generating = false);
+    }
+  }
+
   Widget _generationPanel(bool generated) => Container(
         padding: const EdgeInsets.all(AppTheme.space4),
         decoration: BoxDecoration(
@@ -422,25 +584,7 @@ class _PrenominaPreparacionPageState
           Text('Generar prenómina',
               style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: AppTheme.space2),
-          DropdownButtonFormField<String>(
-            initialValue: _selectedState.isEmpty ? null : _selectedState,
-            decoration: const InputDecoration(labelText: 'Estado de prenómina'),
-            items: (AppEnv.demoMode
-                    ? _demoStates
-                    : _states.map((s) => apiText(s['id'])).toList())
-                .map((value) => DropdownMenuItem(
-                    value: value,
-                    child: Text(AppEnv.demoMode
-                        ? value
-                        : apiText(_states.firstWhere(
-                            (s) => apiText(s['id']) == value)['nombre']))))
-                .toList(),
-            onChanged: generated
-                ? null
-                : (value) {
-                    if (value != null) setState(() => _selectedState = value);
-                  },
-          ),
+          const AppBadge(label: 'En preparación', tone: AppBadgeTone.info),
           const SizedBox(height: AppTheme.space3),
           TextField(
             controller: _observations,
@@ -455,9 +599,7 @@ class _PrenominaPreparacionPageState
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
-              onPressed: generated || _generating || _selectedState.isEmpty
-                  ? null
-                  : _confirmGeneration,
+              onPressed: generated || _generating ? null : _confirmGeneration,
               icon: const Icon(Icons.playlist_add_check),
               label:
                   Text(generated ? 'Prenómina generada' : 'Generar prenómina'),
@@ -467,16 +609,13 @@ class _PrenominaPreparacionPageState
       );
 
   Future<void> _confirmGeneration() async {
-    if (_generating || _selectedState.isEmpty) return;
-    final label = AppEnv.demoMode
-        ? _selectedState
-        : apiText(_states.firstWhere(
-            (state) => apiText(state['id']) == _selectedState)['nombre']);
+    if (_generating) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Generar prenómina'),
-        content: Text('¿Confirmas generar la prenómina con estado $label?'),
+        content: const Text(
+            '¿Confirmas generar la prenómina en estado En preparación?'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -491,13 +630,9 @@ class _PrenominaPreparacionPageState
     setState(() => _generating = true);
     try {
       if (!AppEnv.demoMode) {
-        final stateId = int.tryParse(_selectedState);
-        if (stateId == null) {
-          throw StateError('Selecciona un estado del catalogo.');
-        }
         await ref
             .read(finanzasApiProvider)
-            .generatePayroll(widget.cutId, stateId, _observations.text);
+            .generatePayroll(widget.cutId, _observations.text);
         if (!mounted) return;
         ref.invalidate(prenominaControllerProvider);
         await _loadReal();

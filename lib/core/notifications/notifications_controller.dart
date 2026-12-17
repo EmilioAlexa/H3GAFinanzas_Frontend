@@ -165,6 +165,11 @@ List<FinanceNotification> _demoNotifications(
         FinanceNotificationType.financialReview,
       (
         UserRole.administrador,
+        'Por revisar' || 'Pendiente de revisi\u00f3n financiera'
+      ) =>
+        FinanceNotificationType.financialReview,
+      (
+        UserRole.administrador,
         'por autorizar' || 'Pendiente de autorización'
       ) =>
         FinanceNotificationType.finalAuthorization,

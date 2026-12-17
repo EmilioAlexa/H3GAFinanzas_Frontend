@@ -3,9 +3,15 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/network/finanzas_api.dart';
+import 'package:h3ga_finanzas/core/storage/token_storage.dart';
+import 'package:h3ga_finanzas/modules/auth/controllers/auth_controller.dart';
+import 'package:h3ga_finanzas/modules/auth/models/auth_session_model.dart';
+import 'package:h3ga_finanzas/modules/auth/models/user_role_model.dart';
+import 'package:h3ga_finanzas/modules/auth/repositories/auth_repository.dart';
 import 'package:h3ga_finanzas/modules/prenomina/views/pages/prenomina_preparacion_page.dart';
 
 const _preview = {
@@ -22,20 +28,19 @@ const _preview = {
 };
 
 void main() {
-  testWidgets('demo opens preparation with a valid initial status',
+  testWidgets('demo opens preparation without an editable state selector',
       tags: 'demo-mode', (tester) async {
     await tester.pumpWidget(const ProviderScope(
       child: MaterialApp(
         home: Scaffold(body: PrenominaPreparacionPage(cutId: 'demo-cut-021')),
       ),
     ));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
 
     expect(tester.takeException(), isNull);
     expect(find.text('Preparación de prenómina'), findsOneWidget);
-    final status = tester.widget<DropdownButtonFormField<String>>(
-        find.byType(DropdownButtonFormField<String>));
-    expect(status.initialValue, 'En preparación');
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
   });
 
   testWidgets('incomplete preview shows recoverable error and can reload',
@@ -110,6 +115,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Prenómina del corte'), findsOneWidget);
       expect(find.text('Mismo nombre'), findsNWidgets(2));
+      expect(find.text('Administrar Prenómina'), findsNothing);
+      expect(find.text('Marcar como Generada'), findsNothing);
       await tester.ensureVisible(find.text('Mismo nombre').first);
       await tester.tap(find.text('Mismo nombre').first);
       await tester.pumpAndSettle();
@@ -120,6 +127,130 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('administra el estado global desde Prenómina del corte',
+      tags: 'api-mode', (tester) async {
+    var status = 'En preparación';
+    var previewRequests = 0;
+    final paths = <String>[];
+    await _open(tester, (options, handler) {
+      paths.add('${options.method} ${options.path}');
+      if (options.path == '/finanzas/cortes/cut/prenomina/preparacion') {
+        previewRequests++;
+        handler.resolve(Response(requestOptions: options, data: {
+          ..._generated,
+          'prenomina': {
+            ...(_generated['prenomina'] as Map<String, Object?>),
+            'id': 'payroll-uuid',
+            'estado': status,
+            'observaciones': 'Nota vigente',
+          },
+        }));
+      } else if (options.method == 'PATCH') {
+        status = 'Generada';
+        handler.resolve(
+            Response(requestOptions: options, data: {'id': 'payroll-uuid'}));
+      } else if (options.path == '/finanzas/prenominas') {
+        handler.resolve(Response(requestOptions: options, data: <Object?>[]));
+      } else {
+        throw StateError('Ruta inesperada: ${options.path}');
+      }
+    }, role: UserRole.administrador);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Prenómina: En preparación'), findsOneWidget);
+    expect(find.text('Observaciones: Nota vigente'), findsOneWidget);
+    expect(find.text('Administrar Prenómina'), findsNothing);
+    final generate = find.text('Marcar como Generada');
+    expect(generate, findsOneWidget);
+    await tester.ensureVisible(generate);
+    await tester.tap(generate);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar'));
+    await tester.pumpAndSettle();
+
+    expect(status, 'Generada');
+    expect(find.text('Prenómina: Generada'), findsOneWidget);
+    expect(find.text('Marcar como Generada'), findsNothing);
+    expect(find.text('Cancelar Prenómina'), findsNothing);
+    expect(paths.where((path) => path.contains('/generada')).length, 1);
+    expect(previewRequests, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no muestra acciones globales a Asesor', tags: 'api-mode',
+      (tester) async {
+    await _open(tester, (options, handler) {
+      handler.resolve(Response(requestOptions: options, data: _generated));
+    }, role: UserRole.asesor);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Prenómina: Generada'), findsOneWidget);
+    expect(find.text('Editar observaciones'), findsNothing);
+    expect(find.text('Marcar como Generada'), findsNothing);
+    expect(find.text('Cancelar Prenómina'), findsNothing);
+    expect(find.text('Reactivar Prenómina'), findsNothing);
+  });
+
+  testWidgets('muestra reactivación en Cancelada, pero no edición',
+      tags: 'api-mode', (tester) async {
+    await _open(tester, (options, handler) {
+      handler.resolve(Response(requestOptions: options, data: {
+        ..._generated,
+        'prenomina': {
+          ...(_generated['prenomina'] as Map<String, Object?>),
+          'estado': 'Cancelada',
+        },
+      }));
+    }, role: UserRole.administradorFinanciero);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Prenómina: Cancelada'), findsOneWidget);
+    expect(find.text('Reactivar Prenómina'), findsOneWidget);
+    expect(find.text('Editar observaciones'), findsNothing);
+    expect(find.text('Cancelar Prenómina'), findsNothing);
+  });
+
+  testWidgets('reactiva la misma Prenómina desde su detalle de corte',
+      tags: 'api-mode', (tester) async {
+    var status = 'Cancelada';
+    String? reactivationPath;
+    await _open(tester, (options, handler) {
+      if (options.path == '/finanzas/cortes/cut/prenomina/preparacion') {
+        handler.resolve(Response(requestOptions: options, data: {
+          ..._generated,
+          'prenomina': {
+            ...(_generated['prenomina'] as Map<String, Object?>),
+            'id': 'payroll-original-uuid',
+            'estado': status,
+          },
+        }));
+      } else if (options.method == 'PATCH') {
+        reactivationPath = options.path;
+        status = 'En preparación';
+        handler.resolve(Response(
+            requestOptions: options, data: {'id': 'payroll-original-uuid'}));
+      } else if (options.path == '/finanzas/prenominas') {
+        handler.resolve(Response(requestOptions: options, data: <Object?>[]));
+      } else {
+        throw StateError('Ruta inesperada: ${options.path}');
+      }
+    }, role: UserRole.administradorFinanciero);
+    await tester.pumpAndSettle();
+
+    final reactivate = find.text('Reactivar Prenómina');
+    await tester.ensureVisible(reactivate);
+    await tester.tap(reactivate);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar'));
+    await tester.pumpAndSettle();
+
+    expect(reactivationPath,
+        '/finanzas/prenominas/payroll-original-uuid/reactivar');
+    expect(status, 'En preparación');
+    expect(find.text('Prenómina: En preparación'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('corte vacío explica el impedimento sin cargar el catálogo',
       tags: 'api-mode', (tester) async {
@@ -149,21 +280,10 @@ void main() {
             requestOptions: options, type: DioExceptionType.receiveTimeout));
         return;
       }
-      final data = options.path.endsWith('/estados-prenomina')
-          ? [
-              {'id': 21, 'nombre': 'Generada'}
-            ]
-          : posts == 0
-              ? ({..._generated}..remove('prenomina'))
-              : _generated;
+      final data =
+          posts == 0 ? ({..._generated}..remove('prenomina')) : _generated;
       handler.resolve(Response(requestOptions: options, data: data));
     });
-    await tester.pumpAndSettle();
-    final dropdown = find.byType(DropdownButtonFormField<String>);
-    await tester.ensureVisible(dropdown);
-    await tester.tap(dropdown);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Generada').last);
     await tester.pumpAndSettle();
     final generate = find.text('Generar prenómina').last;
     await tester.ensureVisible(generate);
@@ -231,16 +351,37 @@ final _generated = {
 
 Future<void> _open(
   WidgetTester tester,
-  void Function(RequestOptions, RequestInterceptorHandler) onRequest,
-) async {
+  void Function(RequestOptions, RequestInterceptorHandler) onRequest, {
+  UserRole? role,
+}) async {
   final dio = Dio()
     ..interceptors.add(InterceptorsWrapper(onRequest: onRequest));
   addTearDown(() => dio.close());
   await tester.pumpWidget(ProviderScope(
-    overrides: [finanzasApiProvider.overrideWithValue(FinanzasApi(dio))],
+    overrides: [
+      finanzasApiProvider.overrideWithValue(FinanzasApi(dio)),
+      if (role != null)
+        authControllerProvider.overrideWith((ref) => _RoleAuthController(role)),
+    ],
     child: MaterialApp(
       theme: AppTheme.light,
       home: const Scaffold(body: PrenominaPreparacionPage(cutId: 'cut')),
     ),
   ));
+}
+
+class _RoleAuthController extends AuthController {
+  _RoleAuthController(UserRole role)
+      : super(
+          AuthRepository(Dio(), const TokenStorage(FlutterSecureStorage())),
+          demoMode: false,
+          demoRole: role,
+        ) {
+    state = AsyncData(AuthSessionModel(
+      id: 'user-id',
+      name: 'Usuario de prueba',
+      email: 'test@example.invalid',
+      role: role,
+    ));
+  }
 }

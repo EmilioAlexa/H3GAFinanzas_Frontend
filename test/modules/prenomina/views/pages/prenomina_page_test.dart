@@ -60,6 +60,49 @@ void main() {
     expect(find.text('Consulta cut'), findsOneWidget);
   });
 
+  testWidgets('una Prenómina Demo seleccionada abre el detalle del corte',
+      tags: 'demo-mode', (tester) async {
+    final router = GoRouter(routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, __) => const Scaffold(body: PrenominaPage()),
+      ),
+      GoRoute(
+        path: '/prenomina/preparacion/:id',
+        builder: (_, state) => Scaffold(
+          body: Text('Detalle del corte ${state.pathParameters['id']}'),
+        ),
+      ),
+      GoRoute(
+        path: '/prenomina/detalle/:id',
+        builder: (_, state) => Scaffold(
+          body: Text('Detalle del receptor ${state.pathParameters['id']}'),
+        ),
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        prenominaControllerProvider.overrideWith((ref) =>
+            PrenominaController(PrenominaRepository(), demoMode: true)),
+      ],
+      child: MaterialApp.router(
+        theme: AppTheme.light,
+        routerConfig: router,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pagos semanales por corte'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('CF-2025-021'));
+    await tester.tap(find.text('CF-2025-021'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detalle del corte demo-cut-021'), findsOneWidget);
+    expect(find.textContaining('Detalle del receptor'), findsNothing);
+  });
+
   testWidgets('prenómina renders responsively and shows demo recipients',
       (tester) async {
     for (final size in [

@@ -144,14 +144,35 @@ class FinanzasApi {
   }
 
   Future<Map<String, dynamic>> generatePayroll(
-          String cutId, int stateId, String? observations) async =>
+          String cutId, String? observations) async =>
       apiMap((await dio.post<dynamic>(
               '/finanzas/cortes/$cutId/prenomina/generar',
               data: {
-            'estado_id': stateId,
             if (observations != null) 'observaciones': observations
           }))
           .data);
+
+  Future<Map<String, dynamic>> payrollAction(
+    String id,
+    String action, {
+    String? observations,
+    String? expectedObservations,
+  }) async {
+    if (!{'generada', 'cancelar', 'reactivar', 'observaciones'}.contains(action)) {
+      throw ArgumentError.value(action);
+    }
+    return apiMap((await dio.patch<dynamic>(
+      '/finanzas/prenominas/$id/$action',
+      data: switch (action) {
+        'cancelar' => const <String, Object?>{},
+        'observaciones' => {
+          'observaciones': observations,
+          'observaciones_esperadas': expectedObservations,
+        },
+        _ => const <String, Object?>{},
+      },
+    )).data);
+  }
 }
 
 Map<String, dynamic> apiMap(Object? value) => value is Map
