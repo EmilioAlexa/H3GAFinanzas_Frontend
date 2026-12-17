@@ -19,6 +19,18 @@ void main() {
     expect(users.single.activo, isTrue);
   });
 
+  test('real assignable role list excludes auxiliary roles', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
+      ..httpClientAdapter = _RolesAdapter();
+    final roles = await UsuariosRepository(dio: dio).loadRoles();
+    expect(roles.map((role) => role.nombre), {
+      'Administrador',
+      'Administrador Financiero',
+      'Asesor',
+    });
+    expect(roles, hasLength(3));
+  });
+
   test('demo list has users in all three backend roles and both states', () {
     final users = UsuariosRepository().listDemo();
 
@@ -76,6 +88,26 @@ class _UsersAdapter implements HttpClientAdapter {
       '"correo_electronico":"ana@example.test","activo":true,'
       '"fecha_creacion":"2026-01-01T00:00:00.000Z",'
       '"roles":{"id":7,"nombre":"Administrador"}}]',
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType]
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _RolesAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    return ResponseBody.fromString(
+      '[{"id":1,"nombre":"Administrador"},'
+      '{"id":2,"nombre":"Administrador Financiero"},'
+      '{"id":3,"nombre":"Asesor"},'
+      '{"id":4,"nombre":"auxiliar administrativo"}]',
       200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType]

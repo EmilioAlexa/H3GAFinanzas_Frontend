@@ -1164,6 +1164,13 @@ class _ContratoFormPageState extends ConsumerState<ContratoFormPage> {
                   _dailySalaryController.text.trim().isNotEmpty)
                 'salario_diario': _dailySalaryController.text.trim(),
               if (['m10', 'm40'].contains(_selectedService?.clave)) ...{
+                if (_contractPeriod != 'Indefinido' &&
+                    int.tryParse(_contractPeriod.split(' ').first) != null)
+                  'cantidad_pagos': int.parse(_contractPeriod.split(' ').first),
+              },
+              if (['apd', 'm40-retroactiva'].contains(_selectedService?.clave))
+                'cantidad_pagos': 1,
+              if (['m10', 'm40'].contains(_selectedService?.clave)) ...{
                 if (_monthlyAmountController.text.trim().isNotEmpty)
                   'monto_mensual': _monthlyAmountController.text.trim(),
                 'periodo_contrato': _contractPeriod,

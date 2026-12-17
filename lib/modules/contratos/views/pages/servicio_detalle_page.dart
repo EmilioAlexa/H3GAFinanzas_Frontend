@@ -202,8 +202,7 @@ class ServicioDetallePage extends ConsumerWidget {
                           Text(MoneyFormatter.formatDate(item.fechaContrato))),
                   AppDataColumn(
                       label: 'Mensualidades',
-                      value: (item) =>
-                          Text(item.cantidadPagos?.toString() ?? '?')),
+                      value: (item) => Text(item.mensualidadesLabel)),
                   AppDataColumn(
                       label: 'Estado',
                       value: (item) => AppBadge(

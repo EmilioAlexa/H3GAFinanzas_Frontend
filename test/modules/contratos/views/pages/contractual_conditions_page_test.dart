@@ -355,6 +355,7 @@ Future<void> main() async {
         await tester.tap(save);
         await tester.pumpAndSettle();
         expect(api.payload?['periodo_contrato'], '13 meses');
+        expect(api.payload?['cantidad_pagos'], 13);
         expect(api.payload?['plazo_indefinido'], false);
         expect(api.payload?['fecha_termino_estimada'], '2028-02-28');
         expect(tester.takeException(), isNull);

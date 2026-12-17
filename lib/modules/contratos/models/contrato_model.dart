@@ -47,6 +47,34 @@ class ContratoModel {
           .join(' ');
     }
 
+    final rawService = json['servicios'] as Map?;
+    final serviceName = name(rawService);
+    final serviceRoute = ServicioModel.routeKey(
+      rawService?['codigo_folio'] as String? ?? serviceName,
+      json['servicio_id'] as int,
+    );
+    final serviceCode = switch (serviceRoute) {
+      'apd' => 'APD',
+      'm10' => 'M10',
+      'm40' => 'M40',
+      'm40-retroactiva' => 'M40R',
+      _ => rawService?['codigo_folio'] as String?,
+    };
+    final m10 = json['seguimiento_m10'] as Map?;
+    final m40 = json['seguimiento_m40'] as Map?;
+    final m10Period = m10?['periodo_contrato']?.toString();
+    final m40Months = (m40?['cantidad_meses'] as num?)?.toInt();
+    final period = m10Period ?? (m40Months == null ? null : '$m40Months meses');
+    final indefinite = json['plazo_indefinido'] == true ||
+        (serviceCode == 'M10' && m10Period?.toLowerCase() == 'indefinido');
+    final rawCount = (json['cantidad_pagos'] as num?)?.toInt();
+    final monthlyCount = _periodMonths(period);
+    final paymentCount = switch (serviceCode) {
+      'APD' || 'M40R' => 1,
+      'M10' || 'M40' => indefinite ? null : rawCount ?? monthlyCount,
+      _ => rawCount,
+    };
+
     return ContratoModel(
       porFinalizar: json['por_finalizar'] == true,
       documentsReady: (json['capacidades'] as Map?)?['documentos'] == true,
@@ -58,20 +86,16 @@ class ContratoModel {
       fechaContrato: DateTime.parse(json['fecha_contrato'] as String),
       estadoContratoId: json['estado_contrato_id'] as int,
       creadoEn: DateTime.parse(json['creado_en'] as String),
-      cantidadPagos: json['cantidad_pagos'] as int?,
+      cantidadPagos: paymentCount,
       observaciones: json['observaciones'] as String?,
       montoMensual: ((json['seguimiento_m10'] as Map?)?['monto_mensual'] ??
               (json['seguimiento_m40'] as Map?)?['monto_mensual'])
           ?.toString(),
-      codigoServicio: (json['servicios'] as Map?)?['codigo_folio'] as String?,
+      codigoServicio: serviceCode,
       salarioDiario: ((json['seguimiento_m40'] as Map?)?['salario_diario'] ??
               (json['seguimiento_m40_retroactiva'] as Map?)?['salario_diario'])
           ?.toString(),
-      periodoContrato: (json['seguimiento_m10'] as Map?)?['periodo_contrato']
-              ?.toString() ??
-          ((json['seguimiento_m40'] as Map?)?['cantidad_meses'] == null
-              ? null
-              : "${(json['seguimiento_m40'] as Map)['cantidad_meses']} meses"),
+      periodoContrato: period,
       fechaTermino: (json['seguimiento_m40'] as Map?)?['fecha_fin'] == null
           ? null
           : DateTime.parse(
@@ -82,7 +106,9 @@ class ContratoModel {
           : DateTime.tryParse(json['fecha_termino_estimada'].toString()),
       plazoIndefinido: json['plazo_indefinido'] is bool
           ? json['plazo_indefinido'] as bool
-          : null,
+          : (serviceCode == 'M10' && m10Period?.toLowerCase() == 'indefinido'
+              ? true
+              : null),
       inicioSeguimientoM40:
           (json['seguimiento_m40'] as Map?)?['fecha_inicio'] == null
               ? null
@@ -100,10 +126,18 @@ class ContratoModel {
       },
       clienteNombre: name(json['clientes']),
       clientePausado: (json['clientes'] as Map?)?['pausado'] == true,
-      servicioNombre: name(json['servicios']),
+      servicioNombre: serviceName,
       asesorNombre: name(json['usuarios']),
       estadoNombre: name(json['estados_contratos']),
     );
+  }
+
+  static int? _periodMonths(String? period) {
+    final match =
+        RegExp(r'^\s*([1-9]\d*)\s+mes(?:es)?\s*$', caseSensitive: false)
+            .firstMatch(period ?? '');
+    final months = int.tryParse(match?.group(1) ?? '');
+    return months != null && months <= 32767 ? months : null;
   }
 
   final String id;
@@ -140,6 +174,26 @@ class ContratoModel {
 
   /// Only fixture metadata used to filter the demo session for an advisor.
   final bool assignedToCurrentAdvisor;
+
+  String get mensualidadesLabel {
+    if (codigoServicio == 'APD' || codigoServicio == 'M40R') return 'No aplica';
+    if (plazoIndefinido == true ||
+        periodoContrato?.toLowerCase() == 'indefinido') {
+      return 'Indefinido';
+    }
+    return cantidadPagos?.toString() ?? 'No especificada';
+  }
+
+  String get cantidadPagosLabel {
+    if (codigoServicio == 'APD' || codigoServicio == 'M40R') {
+      return '1 (Pago único)';
+    }
+    if (plazoIndefinido == true ||
+        periodoContrato?.toLowerCase() == 'indefinido') {
+      return 'Indefinido';
+    }
+    return cantidadPagos?.toString() ?? 'No especificada';
+  }
 
   Map<String, Object?> toCreatePayload({required bool isAdvisor}) => {
         'cliente_id': clienteId,

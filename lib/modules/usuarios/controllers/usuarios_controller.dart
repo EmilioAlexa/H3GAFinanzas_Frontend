@@ -54,6 +54,18 @@ class UsuariosController extends StateNotifier<AsyncValue<List<UsuarioModel>>> {
     required String rolId,
     required String contrasena,
   }) async {
+    if (!demoMode) {
+      final created = await _repository.create(
+        nombre: nombre,
+        apellidoPaterno: apellidoPaterno,
+        apellidoMaterno: apellidoMaterno,
+        correo: correo,
+        rolId: rolId,
+        contrasena: contrasena,
+      );
+      await load();
+      return created;
+    }
     final created = await _repository.createDemo(
       nombre: nombre,
       apellidoPaterno: apellidoPaterno,
@@ -105,12 +117,22 @@ class UsuariosController extends StateNotifier<AsyncValue<List<UsuarioModel>>> {
   }
 
   Future<UsuarioModel> changeStatusDemo(String id, bool active) async {
+    if (!demoMode) {
+      final updated = await _repository.changeStatus(id, active);
+      await load();
+      return updated;
+    }
     final updated = await _repository.changeStatusDemo(id, active);
     loadDemo();
     return updated;
   }
 
   Future<void> deleteDemo(String id) async {
+    if (!demoMode) {
+      await _repository.delete(id);
+      await load();
+      return;
+    }
     await _repository.deleteDemo(id);
     loadDemo();
   }
