@@ -304,6 +304,80 @@ void main() {
     router.dispose();
   }, tags: 'api-mode');
 
+  for (final role in [
+    UserRole.administrador,
+    UserRole.administradorFinanciero,
+  ]) {
+    testWidgets('${role.name} can pause and reactivate from row actions',
+        (tester) async {
+      final adapter = _ClientesAdapter();
+      final router = await _mount(tester, role, adapter);
+
+      await tester.tap(find.byTooltip('Acciones de Ana López'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pausar cliente'), findsOneWidget);
+      await tester.tap(find.text('Pausar cliente'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pausar'));
+      await tester.pumpAndSettle();
+
+      expect(adapter.requests.last.method, 'PATCH');
+      expect(adapter.requests.last.path, '/clientes/client-1/estado-operativo');
+      expect(adapter.requests.last.data, {'pausado': true});
+      expect(find.text('Pausado'), findsOneWidget);
+      expect(find.text('0 activos'), findsOneWidget);
+      expect(find.text('Cliente pausado.'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Acciones de Ana López'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reactivar cliente'), findsOneWidget);
+      await tester.tap(find.text('Reactivar cliente'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reactivar'));
+      await tester.pumpAndSettle();
+
+      expect(adapter.requests.last.data, {'pausado': false});
+      expect(find.text('Activo'), findsOneWidget);
+      expect(find.text('1 activos'), findsOneWidget);
+      expect(find.text('Cliente reactivado.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      router.dispose();
+    }, tags: 'api-mode');
+  }
+
+  testWidgets('advisor does not see administrative pause actions',
+      (tester) async {
+    final adapter = _ClientesAdapter();
+    final router = await _mount(tester, UserRole.asesor, adapter);
+    await tester.tap(find.byTooltip('Acciones de Ana López'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pausar cliente'), findsNothing);
+    expect(find.text('Reactivar cliente'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  }, tags: 'api-mode');
+
+  testWidgets('server permission errors do not change the client row',
+      (tester) async {
+    final adapter = _ClientesAdapter()..rejectStatusChange = true;
+    final router = await _mount(tester, UserRole.administrador, adapter);
+    await tester.tap(find.byTooltip('Acciones de Ana López'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pausar cliente'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pausar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No tienes permiso para realizar esta acción.'),
+        findsOneWidget);
+    expect(find.text('Activo'), findsOneWidget);
+    expect(find.text('1 activos'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    router.dispose();
+  }, tags: 'api-mode');
+
   for (final width in [390.0, 768.0, 1366.0, 1440.0, 1920.0]) {
     testWidgets('real directory with neutral contacts fits Windows at $width',
         (tester) async {
@@ -761,6 +835,7 @@ class _ClientesAdapter implements HttpClientAdapter {
   var rejectUpdate = false;
   var rejectDetail = false;
   var conflictOnAdvisor = false;
+  var rejectStatusChange = false;
   Map<String, dynamic> detailOverrides = {};
   final records = <Map<String, dynamic>>[
     {
@@ -806,7 +881,10 @@ class _ClientesAdapter implements HttpClientAdapter {
       }
     } else if (options.method == 'PATCH') {
       final input = Map<String, dynamic>.from(options.data as Map);
-      if (conflictOnAdvisor && input.containsKey('asesor_id')) {
+      if (rejectStatusChange && options.path.endsWith('/estado-operativo')) {
+        body = {'message': 'No tienes permiso'};
+        status = 403;
+      } else if (conflictOnAdvisor && input.containsKey('asesor_id')) {
         body = {
           'codigo': 'CLIENTE_CON_CONTRATOS',
           'message':

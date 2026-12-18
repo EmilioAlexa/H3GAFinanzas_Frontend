@@ -81,6 +81,20 @@ class ClientesRepository {
         data: {'asesor_id': asesorId});
   }
 
+  Future<bool> setPaused(String clientId, bool paused) async {
+    final response = await _dio!.patch<Map<String, dynamic>>(
+      '/clientes/$clientId/estado-operativo',
+      data: {'pausado': paused},
+    );
+    final updated = response.data?['pausado'];
+    if (updated is! bool) {
+      throw const FormatException(
+        'La respuesta no incluye el estado operativo actualizado.',
+      );
+    }
+    return updated;
+  }
+
   Future<List<ClienteModel>?> load(UserRole role) async {
     if (demoMode) return loadSynchronously(role);
     final clients = <ClienteModel>[];

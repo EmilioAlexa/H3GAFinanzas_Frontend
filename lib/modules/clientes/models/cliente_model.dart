@@ -47,6 +47,28 @@ class ClienteModel {
       : pausado!
           ? 'Pausado'
           : 'Activo';
+
+  ClienteModel withPaused(bool value) => ClienteModel(
+        id: id,
+        nombre: nombre,
+        apellidoPaterno: apellidoPaterno,
+        apellidoMaterno: apellidoMaterno,
+        telefono: telefono,
+        correoElectronico: correoElectronico,
+        curp: curp,
+        rfc: rfc,
+        asesorId: asesorId,
+        asesorNombre: asesorNombre,
+        servicios: servicios,
+        pausado: value,
+        cantidadContratos: cantidadContratos,
+        fechaIngreso: fechaIngreso,
+        fechaNacimiento: fechaNacimiento,
+        direccion: direccion,
+        referidoPor: referidoPor,
+        observaciones: observaciones,
+        demoMetadata: demoMetadata,
+      );
   final DateTime? fechaIngreso;
   final DateTime? fechaNacimiento;
   final String? direccion;

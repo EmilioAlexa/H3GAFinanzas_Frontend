@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/network/api_error_model.dart';
 import '../../../../core/responsive/responsive.dart';
 import '../../../../core/responsive/window_size_class.dart';
 import '../../../../core/utils/dialog_lifecycle.dart';
@@ -628,11 +629,14 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
               value: _ClientAction.edit,
               child: Text('Editar cliente'),
             ),
-          if (AppEnv.demoMode)
+          if (_clientStatus(client) != null &&
+              (AppEnv.demoMode ||
+                  role == UserRole.administrador ||
+                  role == UserRole.administradorFinanciero))
             PopupMenuItem(
               value: _ClientAction.toggleStatus,
-              child: Text(client.demoMetadata?.status == 'Pausado'
-                  ? 'Activar cliente'
+              child: Text(_clientStatus(client) == 'Pausado'
+                  ? 'Reactivar cliente'
                   : 'Pausar cliente'),
             ),
           if (AppEnv.demoMode && _canDeleteClient(role, client))
@@ -666,11 +670,11 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
     UserRole role,
     ClienteModel client,
   ) async {
-    final paused = client.demoMetadata?.status == 'Pausado';
+    final paused = _clientStatus(client) == 'Pausado';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AppDialog(
-        title: paused ? 'Activar cliente' : 'Pausar cliente',
+        title: paused ? 'Reactivar cliente' : 'Pausar cliente',
         description: paused
             ? 'El cliente volverÃ¡ a aparecer como activo.'
             : 'El cliente dejarÃ¡ de aparecer como activo.',
@@ -681,23 +685,42 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(paused ? 'Activar' : 'Pausar'),
+            child: Text(paused ? 'Reactivar' : 'Pausar'),
           ),
         ],
         child:
-            Text('Â¿Confirmas cambiar el estado de ${client.nombreCompleto}?'),
+            Text('¿Confirmas cambiar el estado de ${client.nombreCompleto}?'),
       ),
     );
     if (confirmed != true || !mounted || !context.mounted) return;
     await waitForDialogDismissal();
     if (!mounted || !context.mounted) return;
     try {
-      ref.read(clientesControllerProvider(role).notifier).toggleStatusDemo(
-            client.id,
-          );
+      if (AppEnv.demoMode) {
+        ref
+            .read(clientesControllerProvider(role).notifier)
+            .toggleStatusDemo(client.id);
+      } else {
+        await ref
+            .read(clientesControllerProvider(role).notifier)
+            .setPaused(client.id, !paused);
+      }
+      if (!mounted || !context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(paused ? 'Cliente reactivado.' : 'Cliente pausado.'),
+      ));
     } on StateError catch (error) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error) {
+      if (!mounted || !context.mounted) return;
+      final message = switch (error) {
+        DioException() => ApiErrorModel.fromObject(error).message,
+        FormatException() => 'El servidor no confirmó el cambio de estado.',
+        _ => 'No se pudo cambiar el estado del cliente. Inténtalo de nuevo.',
+      };
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
