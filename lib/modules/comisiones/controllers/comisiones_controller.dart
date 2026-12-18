@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/config/env.dart';
 import '../../../core/network/finanzas_api.dart';
-import '../../auth/models/user_role_model.dart';
+import '../../auth/auth.dart';
+import '../../clientes/models/cliente_model.dart';
 import '../models/comisiones_state_model.dart';
 import '../models/commission_concept_model.dart';
 import '../models/commission_line_model.dart';
@@ -13,6 +14,7 @@ import '../models/commission_payment_model.dart';
 import '../models/commission_snapshot_model.dart';
 import '../models/dispersion_receiver_model.dart';
 import '../repositories/comisiones_repository.dart';
+import '../utils/configuration_history.dart';
 
 final comisionesRepositoryProvider = Provider<ComisionesRepository>(
     (ref) => ComisionesRepository(api: ref.watch(finanzasApiProvider)));
@@ -49,6 +51,16 @@ class ComisionesController
     }
   }
 
+  Future<bool> refreshAfterDistribution() async {
+    try {
+      await _repository.loadReal(_role);
+      if (mounted) _refresh();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   CommissionPaymentModel? findPayment(String id) =>
       _repository.findPayment(id, _role);
 
@@ -58,31 +70,40 @@ class ComisionesController
   List<DispersionReceiverModel> activeReceiversFor(int conceptId) =>
       _repository.activeReceiversFor(conceptId);
 
-  List<DispersionReceiverModel> get eligibleAdvisorUsers =>
-      _repository.eligibleAdvisorUsers;
+  Future<List<ClienteAsesor>> loadEligibleAdvisorUsers() async =>
+      demoMode ? const [] : _repository.loadEligibleAdvisorUsers(_role);
 
   List<CommissionConceptModel> get concepts => _repository.concepts;
 
-  Future<void> saveConfigurationDemo({
+  Future<({String? paymentStatus, String? reason, bool refreshed})>
+      saveConfiguration({
     required String contractId,
     required List<CommissionLineModel> lines,
     required String actor,
+    String? paymentId,
+    String? requestId,
   }) async {
     if (!demoMode) {
-      await _repository.api!.saveConfiguration(
-          contractId,
-          lines
-              .map((l) => {
-                    'concepto_id': l.conceptId,
-                    if (l.receiverId.isNotEmpty)
-                      'receptor_dispersion_id': l.receiverId,
-                    'valor': l.percentage.toString(),
-                  })
-              .toList());
-      await load();
-      return;
+      final outcome = await _repository.api!.saveConfiguration(
+        contractId,
+        [
+          for (final line in lines)
+            {
+              'concepto_id': line.conceptId,
+              if (line.receiverId.isNotEmpty)
+                'receptor_dispersion_id': line.receiverId,
+              'valor': line.percentage.toString(),
+            },
+        ],
+        paymentId: paymentId,
+        requestId: requestId,
+      );
+      return (
+        paymentStatus: outcome['estado'] as String?,
+        reason: outcome['motivo'] as String?,
+        refreshed: await refreshAfterDistribution(),
+      );
     }
-    _ensureDemo();
     _repository.saveConfigurationDemo(
       contractId: contractId,
       lines: lines,
@@ -90,6 +111,7 @@ class ComisionesController
       actor: actor,
     );
     _refresh();
+    return (paymentStatus: null, reason: null, refreshed: true);
   }
 
   Future<void> createReceiverDemo({
@@ -127,6 +149,33 @@ class ComisionesController
     _refresh();
   }
 
+  Future<void> editReceiver(String id, String name) async {
+    await _repository.editReceiver(id, name, _role, demoMode: demoMode);
+    if (demoMode) {
+      _refresh();
+    } else {
+      await load();
+    }
+  }
+
+  Future<void> reactivateReceiver(String id) async {
+    await _repository.reactivateReceiver(id, _role, demoMode: demoMode);
+    if (demoMode) {
+      _refresh();
+    } else {
+      await load();
+    }
+  }
+
+  Future<void> deleteReceiver(String id) async {
+    await _repository.deleteReceiver(id, _role, demoMode: demoMode);
+    if (demoMode) {
+      _refresh();
+    } else {
+      await load();
+    }
+  }
+
   CommissionSnapshotModel disperseDemo({
     required String paymentId,
     required String commissionId,
@@ -160,9 +209,21 @@ class ComisionesController
 final contractualCommissionProvider = FutureProvider.autoDispose
     .family<CommissionPaymentModel, String>((ref, id) async {
   final api = ref.watch(finanzasApiProvider);
-  final contract = await api.detail('/finanzas/contratos/$id');
-  final lines = await api.configuration(id);
-  final history = await api.configurationHistory(id);
+  final role = ref.watch(authControllerProvider).valueOrNull?.role;
+  final state = role == null
+      ? null
+      : ref.watch(comisionesControllerProvider(role)).valueOrNull;
+  final repository = ref.watch(comisionesRepositoryProvider);
+  final (contract, lines, history) = await (
+    api.detail('/finanzas/contratos/$id'),
+    api.configuration(id),
+    api.configurationHistory(id),
+  ).wait;
+  final knownConcepts = {for (final c in repository.concepts) c.id: c.name};
+  final knownReceivers = {
+    for (final r in state?.receivers ?? <DispersionReceiverModel>[])
+      r.id: r.name
+  };
   return CommissionPaymentModel(
       id: id,
       paymentFolio: '',
@@ -186,8 +247,8 @@ final contractualCommissionProvider = FutureProvider.autoDispose
               percentage: Decimal.parse(apiText(r['valor']))))
           .toList(),
       configurationHistory: history
-          .map((r) =>
-              '${r['fecha_cambio']} - ${r['configuracion_anterior']} -> ${r['configuracion_nueva']}')
+          .map((event) => describeConfigurationEvent(event,
+              concepts: knownConcepts, receivers: knownReceivers))
           .toList());
 });
 
@@ -199,5 +260,7 @@ String _fullName(Map<String, dynamic> person) => [
 
 String _receiverName(Map<String, dynamic> receiver) {
   final external = apiText(receiver['nombre_externo']);
-  return external.isNotEmpty ? external : _fullName(apiMap(receiver['usuarios_receptor']));
+  return external.isNotEmpty
+      ? external
+      : _fullName(apiMap(receiver['usuarios_receptor']));
 }

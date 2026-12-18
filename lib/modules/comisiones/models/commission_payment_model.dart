@@ -7,6 +7,8 @@ class CommissionPaymentModel {
   const CommissionPaymentModel({
     required this.id,
     required this.paymentFolio,
+    this.paymentReference = '',
+    this.serviceCode = '',
     required this.contractId,
     required this.contractFolio,
     required this.clientName,
@@ -14,6 +16,8 @@ class CommissionPaymentModel {
     required this.advisorName,
     required this.paymentAmount,
     required this.paymentDate,
+    this.scheduledPaymentNumber,
+    this.validatedAt,
     required this.paymentMethod,
     required this.assignedToCurrentAdvisor,
     required this.snapshot,
@@ -23,13 +27,17 @@ class CommissionPaymentModel {
 
   final String id;
   final String paymentFolio;
+  final String paymentReference;
+  final String serviceCode;
   final String contractId;
   final String contractFolio;
   final String clientName;
   final String serviceName;
   final String advisorName;
   final Decimal paymentAmount;
-  final DateTime paymentDate;
+  final DateTime? paymentDate;
+  final int? scheduledPaymentNumber;
+  final String? validatedAt;
   final String paymentMethod;
   final bool assignedToCurrentAdvisor;
   final List<CommissionSnapshotModel> snapshot;
@@ -43,6 +51,8 @@ class CommissionPaymentModel {
       CommissionPaymentModel(
         id: id,
         paymentFolio: paymentFolio,
+        paymentReference: paymentReference,
+        serviceCode: serviceCode,
         contractId: contractId,
         contractFolio: contractFolio,
         clientName: clientName,
@@ -50,6 +60,8 @@ class CommissionPaymentModel {
         advisorName: advisorName,
         paymentAmount: paymentAmount,
         paymentDate: paymentDate,
+        scheduledPaymentNumber: scheduledPaymentNumber,
+        validatedAt: validatedAt,
         paymentMethod: paymentMethod,
         assignedToCurrentAdvisor: assignedToCurrentAdvisor,
         snapshot: snapshot,
@@ -63,6 +75,8 @@ class CommissionPaymentModel {
       CommissionPaymentModel(
         id: id,
         paymentFolio: paymentFolio,
+        paymentReference: paymentReference,
+        serviceCode: serviceCode,
         contractId: contractId,
         contractFolio: contractFolio,
         clientName: clientName,
@@ -70,6 +84,8 @@ class CommissionPaymentModel {
         advisorName: advisorName,
         paymentAmount: paymentAmount,
         paymentDate: paymentDate,
+        scheduledPaymentNumber: scheduledPaymentNumber,
+        validatedAt: validatedAt,
         paymentMethod: paymentMethod,
         assignedToCurrentAdvisor: assignedToCurrentAdvisor,
         snapshot: lines,

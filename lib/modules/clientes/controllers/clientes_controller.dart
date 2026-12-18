@@ -85,4 +85,14 @@ class ClientesController
     state = AsyncData(_repository.loadSynchronously(_role));
     return updated;
   }
+
+  Future<void> setPaused(String clientId, bool paused) async {
+    final updatedStatus = await _repository.setPaused(clientId, paused);
+    final clients = state.valueOrNull;
+    if (clients == null) return;
+    state = AsyncData([
+      for (final client in clients)
+        client.id == clientId ? client.withPaused(updatedStatus) : client,
+    ]);
+  }
 }

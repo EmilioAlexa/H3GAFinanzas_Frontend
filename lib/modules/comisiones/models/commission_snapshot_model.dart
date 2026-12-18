@@ -23,6 +23,12 @@ class CommissionSnapshotModel {
   final String status;
   final List<String> history;
 
+  bool get isPendingDisbursement =>
+      switch (status.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')) {
+        'pendiente de dispersión' || 'pendiente' => true,
+        _ => false,
+      };
+
   CommissionSnapshotModel copyWithStatus(String value, String historyEntry) =>
       CommissionSnapshotModel(
         id: id,

@@ -1,6 +1,7 @@
 import 'package:decimal/decimal.dart';
 
 import '../../../core/network/finanzas_api.dart';
+import '../../../core/utils/financial_date_format.dart';
 import '../fixtures/prenomina_demo_fixtures.dart';
 import '../models/prenomina_model.dart';
 import '../models/prenomina_movement_model.dart';
@@ -14,25 +15,37 @@ class PrenominaRepository {
     for (final record in records) {
       final row = await api!.detail('/finanzas/prenominas/${record['id']}');
       final cut = apiMap(row['cortes_financieros']);
-      for (final raw in row['detalle_prenomina'] as List) {
+      for (final raw in row['detalle_prenomina'] as List? ?? const []) {
         final detail = apiMap(raw);
         final concept =
             apiText(apiMap(detail['conceptos_dispersion'])['nombre']);
-        // Referidor identity is deliberately not consumed under stage 5 scope.
+        final person =
+            apiMap(detail['clientes_receptor'] ?? detail['usuarios']);
+        final receiver = apiMap(detail['receptores_dispersion']);
+        final name = [
+          apiText(detail['receptor_nombre_snapshot']),
+          [
+            person['nombre'],
+            person['apellido_paterno'],
+            person['apellido_materno']
+          ].whereType<String>().join(' '),
+          apiText(receiver['nombre_externo']),
+        ].map((part) => part.trim()).firstWhere((part) => part.isNotEmpty,
+            orElse: () => 'Receptor sin nombre histórico');
 
         recipients.add(PrenominaModel(
             id: '${row['id']}/${detail['id']}',
-            payrollId: apiText(row['id']),
-            backendTotal: Decimal.parse(
+            backendTotal: Decimal.tryParse(
                 apiText(detail['monto_referencial'] ?? detail['monto_total'])),
             cutId: apiText(row['corte_id']),
             cutName: apiText(cut['numero_corte']),
-            period: '${cut['fecha_inicio']} / ${cut['fecha_fin']}',
-            recipientId: apiText(
-                detail['receptor_dispersion_id'] ?? detail['beneficiario_id']),
-            recipient: concept == 'Referidor'
-                ? 'Referidor (concepto general; snapshot historico)'
-                : apiText(detail['receptor_nombre_snapshot']),
+            period: FinancialDateFormat.cutPeriod(
+                cut['fecha_inicio'], cut['fecha_fin']),
+            createdAt: row['creado_en'] as String?,
+            recipientId: apiText(detail['receptor_cliente_id'] ??
+                detail['beneficiario_id'] ??
+                detail['receptor_dispersion_id']),
+            recipient: name,
             position: concept,
             status: apiText(apiMap(row['estados_prenomina'])['nombre']),
             movements: (detail['comisiones'] as List? ?? const []).map((raw) {
@@ -41,6 +54,10 @@ class PrenominaRepository {
               return PrenominaMovementModel(
                   id: apiText(c['id']),
                   payment: apiText(c['pago_id']),
+                  receipt: payment['folio_recibo'] as String?,
+                  paidAt: payment['fecha_pago'] as String?,
+                  commissionStatus:
+                      apiMap(c['estados_comisiones'])['nombre'] as String?,
                   contract: apiText(apiMap(payment['contratos'])['folio']),
                   saleType: concept,
                   percentage: Decimal.parse(apiText(c['valor_aplicado'])),
@@ -52,6 +69,35 @@ class PrenominaRepository {
     }
     _recipients = recipients;
     return listDemo();
+  }
+
+  Future<void> generate(String cutId, String? observations) async {
+    await api!.generatePayroll(cutId, observations);
+  }
+
+  Future<void> markGenerated(String payrollId) async {
+    await api!.payrollAction(payrollId, 'generada');
+  }
+
+  Future<void> cancel(String payrollId) async {
+    await api!.payrollAction(payrollId, 'cancelar');
+  }
+
+  Future<void> reactivate(String payrollId) async {
+    await api!.payrollAction(payrollId, 'reactivar');
+  }
+
+  Future<void> updateObservations(
+    String payrollId, {
+    required String? observations,
+    required String? expectedObservations,
+  }) async {
+    await api!.payrollAction(
+      payrollId,
+      'observaciones',
+      observations: observations,
+      expectedObservations: expectedObservations,
+    );
   }
 
   List<PrenominaModel> _recipients =

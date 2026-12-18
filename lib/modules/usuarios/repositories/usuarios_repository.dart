@@ -11,6 +11,128 @@ class UsuariosRepository {
   final List<UsuarioModel> _users;
   final Dio? _dio;
 
+  Future<List<({String id, String nombre})>> loadRoles() async {
+    final response = await _dio!.get<List<dynamic>>('/roles');
+    final records = response.data;
+    if (records == null) {
+      throw const FormatException('El catálogo de roles está vacío.');
+    }
+    final result = <String, ({String id, String nombre})>{};
+    for (final record in records) {
+      if (record is! Map ||
+          record['id'] is! int ||
+          record['nombre'] is! String) {
+        throw const FormatException('El catálogo de roles no es válido.');
+      }
+      final id = record['id'].toString();
+      result[id] = (id: id, nombre: record['nombre'] as String);
+    }
+    const assignable = {
+      'administrador',
+      'administrador financiero',
+      'asesor',
+    };
+    return List.unmodifiable(result.values.where(
+      (role) => assignable.contains(role.nombre.trim().toLowerCase()),
+    ));
+  }
+
+  Future<UsuarioModel> update(
+    String id, {
+    required String nombre,
+    required String apellidoPaterno,
+    required String? apellidoMaterno,
+    required String correo,
+  }) async {
+    final response =
+        await _dio!.patch<Map<String, dynamic>>('/usuarios/$id', data: {
+      'nombre': nombre.trim(),
+      'apellido_paterno': apellidoPaterno.trim(),
+      'apellido_materno': _optional(apellidoMaterno),
+      'correo_electronico': correo.trim(),
+    });
+    return UsuarioModel.fromApi(response.data!);
+  }
+
+  Future<UsuarioModel> create({
+    required String nombre,
+    required String apellidoPaterno,
+    required String? apellidoMaterno,
+    required String correo,
+    required String rolId,
+    required String contrasena,
+  }) async {
+    final response = await _dio!.post<Map<String, dynamic>>('/usuarios', data: {
+      'nombre': nombre.trim(),
+      'apellido_paterno': apellidoPaterno.trim(),
+      'apellido_materno': _optional(apellidoMaterno),
+      'correo_electronico': correo.trim(),
+      'rol_id': int.parse(rolId),
+      'contrasena': contrasena,
+    });
+    return UsuarioModel.fromApi(response.data!);
+  }
+
+  Future<UsuarioModel> changeRole(String id, String roleId) async {
+    final response = await _dio!.patch<Map<String, dynamic>>(
+        '/usuarios/$id/rol',
+        data: {'rol_id': int.parse(roleId)});
+    return UsuarioModel.fromApi(response.data!);
+  }
+
+  Future<UsuarioModel> changeStatus(String id, bool active) async {
+    try {
+      final response = await _dio!.patch<Map<String, dynamic>>(
+        '/usuarios/$id/estado',
+        data: {'activo': active},
+      );
+      return UsuarioModel.fromApi(response.data!);
+    } on DioException catch (error) {
+      throw _apiException(
+          error, 'No se pudo actualizar el estado del usuario.');
+    }
+  }
+
+  Future<void> delete(String id) async {
+    try {
+      await _dio!.delete<void>('/usuarios/$id');
+    } on DioException catch (error) {
+      throw UsuariosRepositoryException(_deleteErrorMessage(error));
+    }
+  }
+
+  String _deleteErrorMessage(DioException error) {
+    final status = error.response?.statusCode;
+    final data = error.response?.data;
+    final serverMessage = data is Map && data['message'] is String
+        ? (data['message'] as String).trim()
+        : '';
+
+    if (status == 409 && serverMessage.contains('registros asociados')) {
+      return 'No se puede eliminar este usuario porque tiene clientes, contratos, pagos u otros registros asociados. Puedes mantener su cuenta suspendida para conservar la información.';
+    }
+    if (status == 403) {
+      return 'No tienes permisos para eliminar usuarios.';
+    }
+    if (status == 404 && !serverMessage.startsWith('Cannot DELETE')) {
+      return 'El usuario ya no existe o ya fue eliminado.';
+    }
+
+    // No exponer texto de rutas inexistentes, Dio, SQL ni excepciones internas.
+    return 'No se pudo eliminar el usuario en este momento. Inténtalo de nuevo más tarde.';
+  }
+
+  UsuariosRepositoryException _apiException(
+    DioException error,
+    String fallback,
+  ) {
+    final data = error.response?.data;
+    final message = data is Map && data['message'] is String
+        ? data['message'] as String
+        : fallback;
+    return UsuariosRepositoryException(message);
+  }
+
   Future<List<UsuarioModel>> load() async {
     final response = await _dio!.get<List<dynamic>>('/usuarios');
     final records = response.data;

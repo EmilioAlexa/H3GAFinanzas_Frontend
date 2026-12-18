@@ -11,8 +11,13 @@ class EvidenciaPagoModel {
     this.tipoCompatibleConMetodo = false,
     this.demoOnly = true,
     this.previewBytes,
+    this.previewAsset,
     this.vigente = true,
     this.tipoNombre,
+    this.canRetire = false,
+    this.retiredReason,
+    this.deletion,
+    this.canRetryDeletion = false,
   });
 
   factory EvidenciaPagoModel.fromJson(Map<String, dynamic> json,
@@ -27,6 +32,10 @@ class EvidenciaPagoModel {
       uploadedAt: pagoInstant(json['fecha_carga']),
       demoOnly: false,
       vigente: active,
+      canRetire: json['puede_eliminar'] == true,
+      canRetryDeletion: json['puede_reintentar_eliminacion'] == true,
+      deletion: json['eliminacion'] as String?,
+      retiredReason: pagoMap(json['retiro'])['motivo'] as String?,
       tipoNombre: type,
       tipoCompatibleConMetodo:
           active && type != null && type == requiredEvidenceType(method ?? ''),
@@ -34,6 +43,10 @@ class EvidenciaPagoModel {
   }
 
   final bool vigente;
+  final bool canRetire;
+  final bool canRetryDeletion;
+  final String? deletion;
+  final String? retiredReason;
   final String? tipoNombre;
   final String id;
   final String name;
@@ -43,4 +56,5 @@ class EvidenciaPagoModel {
   final bool tipoCompatibleConMetodo;
   final bool demoOnly;
   final Uint8List? previewBytes;
+  final String? previewAsset;
 }

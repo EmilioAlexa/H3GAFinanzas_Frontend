@@ -3,17 +3,26 @@ import 'package:h3ga_finanzas/app/router/route_roles.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
 
 void main() {
-  test('only advisor can open client creation route', () {
+  test('advisor and administration can open client creation route', () {
     expect(
       allowedRolesForLocation('/clientes/nuevo'),
-      {UserRole.asesor},
+      {
+        UserRole.asesor,
+        UserRole.administrador,
+        UserRole.administradorFinanciero
+      },
     );
   });
 
-  test('admin and assigned advisor roles can open client editing route', () {
+  test('both administrative roles and advisors can open client editing route',
+      () {
     expect(
       allowedRolesForLocation('/clientes/demo-client-1/editar'),
-      {UserRole.administrador, UserRole.asesor},
+      {
+        UserRole.administrador,
+        UserRole.administradorFinanciero,
+        UserRole.asesor
+      },
     );
   });
 

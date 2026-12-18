@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/utils/financial_date_format.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_badge.dart';
@@ -12,6 +14,7 @@ import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../controllers/prenomina_controller.dart';
 import '../../models/prenomina_model.dart';
+import '../prenomina_status.dart';
 
 class PrenominaDetallePage extends ConsumerWidget {
   const PrenominaDetallePage({required this.recipientId, super.key});
@@ -68,8 +71,23 @@ class PrenominaDetallePage extends ConsumerWidget {
         AppPageHeader(
           eyebrow: 'Desglose referencial · Corte ${model.cutName}',
           title: 'Prenómina · ${model.recipient}',
-          description: model.position,
+          description: AppEnv.demoMode
+              ? model.position
+              : '${model.position} · ${model.period}',
         ),
+        if (!AppEnv.demoMode) ...[
+          Wrap(
+              spacing: AppTheme.space3,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                AppBadge(
+                    label: model.status, tone: prenominaTone(model.status)),
+                if (model.createdAt != null)
+                  Text(
+                      'Registro · ${FinancialDateFormat.instant(model.createdAt)}'),
+              ]),
+          const SizedBox(height: AppTheme.space4),
+        ],
         LayoutBuilder(builder: (context, constraints) {
           final compact = constraints.maxWidth < 600;
           final cards = [
@@ -142,7 +160,12 @@ class PrenominaDetallePage extends ConsumerWidget {
                 final leading = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(movement.payment,
+                    Text(
+                        AppEnv.demoMode
+                            ? movement.payment
+                            : (movement.receipt?.isNotEmpty == true
+                                ? movement.receipt!
+                                : 'Pago asociado'),
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                     Text('${movement.contract} · ${model.position}',
                         style: Theme.of(context)
@@ -150,6 +173,9 @@ class PrenominaDetallePage extends ConsumerWidget {
                             .bodySmall
                             ?.copyWith(color: AppTheme.muted)),
                     const SizedBox(height: AppTheme.space2),
+                    if (movement.paidAt != null)
+                      Text(
+                          'Fecha del pago · ${FinancialDateFormat.instant(movement.paidAt)}'),
                     AppBadge(label: movement.saleType, tone: AppBadgeTone.info),
                     const SizedBox(height: AppTheme.space2),
                     AppBadge(
@@ -168,10 +194,12 @@ class PrenominaDetallePage extends ConsumerWidget {
                     const SizedBox(height: AppTheme.space2),
                     AppBadge(
                       label: movement.status,
-                      tone: movement.status == 'Incluida'
-                          ? AppBadgeTone.success
-                          : AppBadgeTone.warning,
+                      tone: prenominaTone(movement.status),
                     ),
+                    if (movement.commissionStatus case final status?) ...[
+                      const SizedBox(height: AppTheme.space2),
+                      AppBadge(label: status, tone: prenominaTone(status)),
+                    ],
                   ],
                 );
                 return Container(

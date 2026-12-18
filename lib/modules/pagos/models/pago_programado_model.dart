@@ -15,6 +15,7 @@ class PagoProgramadoModel {
     required this.estadoId,
     required this.estado,
     required this.pagosRegistrados,
+    this.estadoOperativo,
     this.tipoCobroId,
     this.montoAbonadoValidado,
     this.saldoPendienteConfirmado,
@@ -47,6 +48,7 @@ class PagoProgramadoModel {
       fechaEsperada: pagoDate(json['fecha_esperada']),
       fechaVencimiento: pagoDate(json['fecha_vencimiento']),
       montoEsperado: decimal(json['monto_esperado']),
+      estadoOperativo: operational['nombre'] as String?,
       estadoId: operational['id'] as int? ?? json['estado_id'] as int?,
       estado: operational['nombre'] as String? ??
           stored['nombre'] as String? ??
@@ -90,6 +92,7 @@ class PagoProgramadoModel {
   final DateTime? fechaVencimiento;
   final Decimal? montoEsperado;
   final int? estadoId;
+  final String? estadoOperativo;
   final String estado;
   final int pagosRegistrados;
   final int? tipoCobroId;

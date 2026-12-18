@@ -97,7 +97,7 @@ abstract final class ReportesDemoFixtures {
           count: 4,
           amount: _amount('4500'),
           percentage: _amount('11.25'),
-          status: 'Pendiente de dispersión',
+          status: 'pendiente',
         ),
         ReportRowModel(
           title: 'Director',
@@ -113,7 +113,7 @@ abstract final class ReportesDemoFixtures {
           count: 2,
           amount: _amount('2000'),
           percentage: _amount('5'),
-          status: 'Pendiente de dispersión',
+          status: 'pendiente',
         ),
         ReportRowModel(
           title: 'IMSS',
@@ -121,7 +121,7 @@ abstract final class ReportesDemoFixtures {
           count: 3,
           amount: _amount('15000'),
           percentage: _amount('37.5'),
-          status: 'Pendiente de dispersión',
+          status: 'pendiente',
         ),
         ReportRowModel(
           title: 'Empresa',
@@ -190,7 +190,7 @@ abstract final class ReportesDemoFixtures {
           service: 'Modalidad 10',
           percentage: _amount('50'),
           amount: _amount('5000'),
-          status: 'Pendiente de dispersión',
+          status: 'pendiente',
         ),
       ],
     ),

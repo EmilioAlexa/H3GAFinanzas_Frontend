@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/auth.dart';
+import '../models/estados_operativos.dart';
 import '../models/servicio_model.dart';
 import '../repositories/contratos_repository.dart';
 
@@ -12,6 +13,7 @@ typedef ContractOptions = ({
   List<({int id, String name})> states,
   String? advisorMessage,
   bool documentsReady,
+  bool idempotencyReady,
   List<({int id, String name})> saleTypes,
 });
 
@@ -33,40 +35,35 @@ final contratoOptionsProvider = FutureProvider.autoDispose
   List<({int id, String name})> catalog(String key) => (options[key] as List)
       .map((e) => (id: (e as Map)['id'] as int, name: e['nombre'] as String))
       .toList();
-  final states = catalog('estados');
+  final states = catalog('estados')
+      .where((state) => estadosContractualesOperativos.contains(state.name))
+      .toList();
   final saleTypes = catalog('tipos_venta');
   final clients = await repository.readAll('/clientes');
   var advisors = <ContractPerson>[];
   String? advisorMessage;
-  if (role == UserRole.administrador) {
-    try {
-      final rows = (await dio.get<List<dynamic>>('/usuarios')).data!;
-      advisors = rows
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .where((e) =>
-              e['activo'] == true &&
-              (e['roles'] as Map<String, dynamic>)['nombre'] == 'asesor')
-          .map((e) => (id: e['id'] as String, name: name(e)))
-          .toList();
-      if (advisors.isEmpty) {
-        advisorMessage = 'No hay asesores activos disponibles.';
-      }
-    } catch (_) {
-      advisorMessage =
-          'No se pudieron consultar los asesores. Reintenta la carga.';
+  if (role == UserRole.administrador ||
+      role == UserRole.administradorFinanciero) {
+    advisors = (options['asesores'] as List? ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .map((e) => (id: e['id'] as String, name: name(e)))
+        .toList();
+    if (advisors.isEmpty) {
+      advisorMessage = 'No hay asesores activos disponibles.';
     }
-  } else if (role == UserRole.administradorFinanciero) {
-    advisorMessage =
-        'El alta requiere un asesor. Falta un endpoint de asesores autorizado para Administrador Financiero.';
   }
   return (
-    clients:
-        clients.map((e) => (id: e['id'] as String, name: name(e))).toList(),
+    clients: clients
+        .where((e) => e['pausado'] != true)
+        .map((e) => (id: e['id'] as String, name: name(e)))
+        .toList(),
     advisors: advisors,
     services: services,
     saleTypes: saleTypes,
     states: states,
     documentsReady: (options['capacidades'] as Map?)?['documentos'] == true,
+    idempotencyReady:
+        (options['capacidades'] as Map?)?['alta_idempotente'] == true,
     advisorMessage: advisorMessage,
   );
 });

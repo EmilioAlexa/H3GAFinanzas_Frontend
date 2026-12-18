@@ -40,7 +40,6 @@ void main() {
         'servicio_id',
         'asesor_id',
         'fecha_contrato',
-        'estado_contrato_id',
         'cantidad_pagos',
         'observaciones',
       },

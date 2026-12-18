@@ -26,6 +26,75 @@ class ClientesRepository {
   final List<ClienteModel> _clients;
   var _nextId = 6;
 
+  Future<ClienteModel> create(ClienteModel client, {String? asesorId}) async {
+    if (demoMode) throw StateError('Usa el registro demo en modo demo.');
+    final response = await _dio!.post<Map<String, dynamic>>(
+      '/clientes',
+      data: {
+        ...client.toApiPayload(),
+        if (asesorId != null) 'asesor_id': asesorId
+      },
+    );
+    if (response.data == null) throw const FormatException('Respuesta vacía.');
+    return ClienteModel.fromApi(response.data!);
+  }
+
+  Future<ClienteModel> update(ClienteModel client,
+      {bool includeOptionalFields = false,
+      bool changeAdvisor = false,
+      String? asesorId}) async {
+    if (demoMode) return updateDemo(client);
+    final response = await _dio!.patch<Map<String, dynamic>>(
+      '/clientes/${client.id}',
+      data: {
+        ...client.toApiPayload(),
+        if (changeAdvisor) 'asesor_id': asesorId,
+        if (includeOptionalFields) ...{
+          'fecha_nacimiento':
+              client.fechaNacimiento?.toIso8601String().split('T').first,
+          'domicilio': client.direccion,
+          'referido_por': client.referidoPor,
+          'observaciones_generales': client.observaciones,
+        },
+      },
+    );
+    if (response.data == null) throw const FormatException('Respuesta vacía.');
+    return ClienteModel.fromApi(response.data!);
+  }
+
+  Future<List<ClienteAsesor>> loadActiveAdvisors() async {
+    final response =
+        await _dio!.get<List<dynamic>>('/clientes/asesores-activos');
+    final rows = response.data;
+    if (rows == null) {
+      throw const FormatException('Respuesta de asesores vacía.');
+    }
+    return [
+      for (final row in rows)
+        if (row is Map)
+          if (clienteAsesorFromApi(row) case final advisor?) advisor,
+    ];
+  }
+
+  Future<void> setAdvisor(String clientId, String? asesorId) async {
+    await _dio!.patch<void>('/clientes/$clientId/asesor',
+        data: {'asesor_id': asesorId});
+  }
+
+  Future<bool> setPaused(String clientId, bool paused) async {
+    final response = await _dio!.patch<Map<String, dynamic>>(
+      '/clientes/$clientId/estado-operativo',
+      data: {'pausado': paused},
+    );
+    final updated = response.data?['pausado'];
+    if (updated is! bool) {
+      throw const FormatException(
+        'La respuesta no incluye el estado operativo actualizado.',
+      );
+    }
+    return updated;
+  }
+
   Future<List<ClienteModel>?> load(UserRole role) async {
     if (demoMode) return loadSynchronously(role);
     final clients = <ClienteModel>[];

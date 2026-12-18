@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -112,50 +113,53 @@ class _CortesPageState extends ConsumerState<CortesPage> {
           child: Column(children: [
             Padding(
               padding: const EdgeInsets.all(AppTheme.space4),
-              child: Wrap(
-                alignment: WrapAlignment.start,
-                spacing: AppTheme.space2,
-                runSpacing: AppTheme.space2,
-                children: [
-                  SizedBox(
-                    width: 230,
-                    child: AppFilterDropdown<String>(
-                      value: _periodFilter,
-                      label: 'Periodo',
-                      items: ['Todos los periodos', ...periods]
-                          .map((period) => DropdownMenuItem(
-                              value: period, child: Text(period)))
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => _periodFilter = value);
-                        }
-                      },
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  alignment: WrapAlignment.start,
+                  spacing: AppTheme.space2,
+                  runSpacing: AppTheme.space2,
+                  children: [
+                    SizedBox(
+                      width: 230,
+                      child: AppFilterDropdown<String>(
+                        value: _periodFilter,
+                        label: 'Periodo',
+                        items: ['Todos los periodos', ...periods]
+                            .map((period) => DropdownMenuItem(
+                                value: period, child: Text(period)))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _periodFilter = value);
+                          }
+                        },
+                      ),
                     ),
-                  ),
-                  SizedBox(
-                    width: 230,
-                    child: AppFilterDropdown<String>(
-                      value: _statusFilter,
-                      label: 'Estado',
-                      items: const [
-                        'Todos los estados',
-                        'En preparación',
-                        'Abierto',
-                        'Cerrado',
-                        'Cancelado',
-                      ]
-                          .map((status) => DropdownMenuItem(
-                              value: status, child: Text(status)))
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => _statusFilter = value);
-                        }
-                      },
+                    SizedBox(
+                      width: 230,
+                      child: AppFilterDropdown<String>(
+                        value: _statusFilter,
+                        label: 'Estado',
+                        items: const [
+                          'Todos los estados',
+                          'En preparación',
+                          'Abierto',
+                          'Cerrado',
+                          'Cancelado',
+                        ]
+                            .map((status) => DropdownMenuItem(
+                                value: status, child: Text(status)))
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _statusFilter = value);
+                          }
+                        },
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             const Divider(height: 1),
@@ -453,9 +457,13 @@ class _CortesPageState extends ConsumerState<CortesPage> {
           );
       if (context.mounted) context.go('/cortes/${cut.id}/preparacion');
     } catch (error) {
+      final repository = ref.read(cortesRepositoryProvider);
+      if (error is DioException && error.response?.statusCode == 409) {
+        await ref.read(cortesControllerProvider.notifier).load();
+      }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
+          SnackBar(content: Text(repository.userFacingWriteError(error))),
         );
       }
     }

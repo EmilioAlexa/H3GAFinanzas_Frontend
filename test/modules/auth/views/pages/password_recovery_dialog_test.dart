@@ -58,5 +58,5 @@ void main() {
     expect(resetCalls, 2);
     expect(find.textContaining('se cambi'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-  });
+  }, tags: 'api-mode');
 }

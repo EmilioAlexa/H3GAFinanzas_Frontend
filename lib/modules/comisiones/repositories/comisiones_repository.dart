@@ -1,7 +1,9 @@
 import 'package:decimal/decimal.dart';
+import 'package:dio/dio.dart';
 
 import '../../../core/network/finanzas_api.dart';
 import '../../auth/models/user_role_model.dart';
+import '../../clientes/models/cliente_model.dart';
 import '../fixtures/comisiones_demo_fixtures.dart';
 import '../models/commission_concept_model.dart';
 import '../models/commission_line_model.dart';
@@ -14,7 +16,6 @@ class ComisionesRepository {
   ComisionesRepository({this.api});
   final FinanzasApi? api;
   List<CommissionConceptModel>? _realConcepts;
-  List<DispersionReceiverModel> _eligibleAdvisorUsers = const [];
   Future<void> loadReal(UserRole role) async {
     final rows = await api!.list('/finanzas/comisiones');
     if (role != UserRole.asesor) {
@@ -32,26 +33,44 @@ class ComisionesRepository {
     for (final row in rows) {
       groups.putIfAbsent(apiText(row['pago_id']), () => []).add(row);
     }
+    final pending = <Map<String, dynamic>>[];
+    if (role != UserRole.asesor) {
+      try {
+        pending.addAll(
+            await api!.list('/finanzas/comisiones/pagos-sin-distribucion'));
+      } on DioException catch (error) {
+        if (error.response?.statusCode != 404) rethrow;
+      }
+    }
     final payments = <CommissionPaymentModel>[];
-    for (final entry in groups.entries) {
-      final row = entry.value.first;
-      final payment = apiMap(row['pagos']);
+    for (final (payment, lines) in [
+      for (final lines in groups.values) (apiMap(lines.first['pagos']), lines),
+      for (final payment in pending)
+        if (!groups.containsKey(apiText(payment['id'])))
+          (payment, <Map<String, dynamic>>[]),
+    ]) {
       final contract = apiMap(payment['contratos']);
       payments.add(CommissionPaymentModel(
-        id: entry.key,
-        paymentFolio: entry.key,
+        id: apiText(lines.isEmpty ? payment['id'] : lines.first['pago_id']),
+        paymentFolio: apiText(payment['folio_recibo']),
+        paymentReference: apiText(payment['referencia_pago']),
+        serviceCode: apiText(apiMap(contract['servicios'])['codigo_folio']),
         contractId: apiText(contract['id']),
         contractFolio: apiText(contract['folio']),
-        clientName: '',
-        serviceName: '',
-        advisorName: '',
-        paymentAmount: Decimal.parse(apiText(row['monto_base'])),
-        paymentDate: DateTime.parse(apiText(row['fecha_calculo'])),
-        paymentMethod: '',
+        clientName: _personName(contract['clientes']),
+        serviceName: apiText(apiMap(contract['servicios'])['nombre']),
+        advisorName: _personName(contract['usuarios']),
+        paymentAmount: Decimal.parse(apiText(
+            lines.isEmpty ? payment['monto'] : lines.first['monto_base'])),
+        paymentDate: DateTime.tryParse(apiText(payment['fecha_pago'])),
+        scheduledPaymentNumber:
+            apiMap(payment['pagos_programados'])['numero_pago'] as int?,
+        validatedAt: _validatedAt(payment),
+        paymentMethod: apiText(apiMap(payment['formas_pago'])['nombre']),
         assignedToCurrentAdvisor: role == UserRole.asesor,
         configuration: const [],
         configurationHistory: const [],
-        snapshot: entry.value
+        snapshot: lines
             .map((r) => CommissionSnapshotModel(
                   id: apiText(r['id']),
                   conceptId: r['concepto_id'] as int,
@@ -65,9 +84,11 @@ class ComisionesRepository {
                   percentage: Decimal.parse(apiText(r['valor_aplicado'])),
                   amount: Decimal.parse(apiText(r['monto_comision'])),
                   status: apiText(apiMap(r['estados_comisiones'])['nombre']),
-                  history: (r['historial_estados_comisiones'] as List? ?? const <dynamic>[])
+                  history: (r['historial_estados_comisiones'] as List? ??
+                          const <dynamic>[])
                       .map(apiMap)
-                      .map((h) => '${h['fecha_cambio']} · ${h['cambiado_por']} · ${h['comentario'] ?? ''}')
+                      .map((h) =>
+                          '${h['fecha_cambio']} · ${h['cambiado_por']} · ${h['comentario'] ?? ''}')
                       .toList(),
                 ))
             .toList(),
@@ -75,7 +96,8 @@ class ComisionesRepository {
     }
     final receivers = role == UserRole.asesor
         ? <Map<String, dynamic>>[]
-        : await api!.list('/finanzas/receptores-dispersion');
+        : await api!.list('/finanzas/receptores-dispersion',
+            filters: const {'incluir_inactivos': true});
     _payments
       ..clear()
       ..addAll(payments);
@@ -99,30 +121,21 @@ class ComisionesRepository {
             external: r['usuario_id'] == null,
             userId: r['usuario_id'] as String?);
       }));
-    if (role == UserRole.administrador) {
-      final users = await api!.list('/usuarios');
-      _eligibleAdvisorUsers = users
-          .where((user) =>
-              user['activo'] == true &&
-              apiText(apiMap(user['roles'])['nombre']) == 'asesor')
-          .map((user) => DispersionReceiverModel(
-                id: apiText(user['id']),
-                userId: apiText(user['id']),
-                conceptId: 1,
-                concept: 'Asesor',
-                name: [
-                  user['nombre'],
-                  user['apellido_paterno'],
-                  user['apellido_materno'],
-                ].whereType<String>().join(' '),
-                active: true,
-                external: false,
-                role: 'Asesor',
-              ))
-          .toList(growable: false);
-    } else {
-      _eligibleAdvisorUsers = const [];
+  }
+
+  Future<List<ClienteAsesor>> loadEligibleAdvisorUsers(UserRole role) async {
+    _requireManagementRole(role);
+    final response =
+        await api!.dio.get<List<dynamic>>('/clientes/asesores-activos');
+    final rows = response.data;
+    if (rows == null) {
+      throw const FormatException('Respuesta de asesores vacía.');
     }
+    return [
+      for (final row in rows)
+        if (row is Map)
+          if (clienteAsesorFromApi(row) case final advisor?) advisor,
+    ];
   }
 
   final List<CommissionPaymentModel> _payments =
@@ -164,9 +177,6 @@ class ComisionesRepository {
   List<DispersionReceiverModel> activeReceiversFor(int conceptId) => _receivers
       .where((item) => item.active && item.conceptId == conceptId)
       .toList();
-
-  List<DispersionReceiverModel> get eligibleAdvisorUsers =>
-      List.unmodifiable(_eligibleAdvisorUsers);
 
   List<CommissionConceptModel> get concepts =>
       _realConcepts ??
@@ -267,6 +277,103 @@ class ComisionesRepository {
     return deactivated;
   }
 
+  Future<void> editReceiver(String id, String name, UserRole role,
+      {required bool demoMode}) async {
+    _requireManagementRole(role);
+    if (!demoMode) {
+      await api!.dio.patch<dynamic>('/finanzas/receptores-dispersion/$id',
+          data: {'nombre_externo': name.trim()});
+      return;
+    }
+    final index = _receiverIndex(id);
+    final receiver = _receivers[index];
+    if (!receiver.active || !receiver.external) {
+      throw StateError(
+          'Solo se puede corregir el nombre de un receptor externo activo.');
+    }
+    if (name.trim().isEmpty || name.trim().length > 150) {
+      throw StateError('Indica un nombre externo de hasta 150 caracteres.');
+    }
+    if (receiver.name == name.trim()) {
+      throw StateError('El nombre no contiene cambios.');
+    }
+    _ensureReceiverUnreferenced(id);
+    if (_receivers.any((r) =>
+        r.id != id &&
+        r.conceptId == receiver.conceptId &&
+        r.name == name.trim())) {
+      throw StateError('Ya existe un receptor con ese nombre.');
+    }
+    _receivers[index] = _updatedReceiver(receiver, name: name.trim());
+  }
+
+  Future<void> reactivateReceiver(String id, UserRole role,
+      {required bool demoMode}) async {
+    _requireManagementRole(role);
+    if (!demoMode) {
+      await api!.dio
+          .patch<dynamic>('/finanzas/receptores-dispersion/$id/reactivar');
+      return;
+    }
+    final index = _receiverIndex(id);
+    final receiver = _receivers[index];
+    if (receiver.active) throw StateError('El receptor ya está activo.');
+    if (_payments.any((p) =>
+        p.configuration.any((line) => line.receiverId == id) ||
+        p.snapshot.any((line) =>
+            line.receiverId == id &&
+            !const {'dispersada', 'cancelada'}
+                .contains(line.status.toLowerCase())))) {
+      throw StateError(
+          'La reactivación podría habilitar una configuración o comisión pendiente.');
+    }
+    _receivers[index] = _updatedReceiver(receiver, active: true);
+  }
+
+  Future<void> deleteReceiver(String id, UserRole role,
+      {required bool demoMode}) async {
+    _requireManagementRole(role);
+    if (!demoMode) {
+      await api!.dio.delete<dynamic>('/finanzas/receptores-dispersion/$id');
+      return;
+    }
+    final index = _receiverIndex(id);
+    if (_receivers[index].active) {
+      throw StateError(
+          'Primero debe desactivar el receptor antes de eliminarlo definitivamente.');
+    }
+    _ensureReceiverUnreferenced(id);
+    _receivers.removeAt(index);
+  }
+
+  int _receiverIndex(String id) {
+    final index = _receivers.indexWhere((r) => r.id == id);
+    if (index < 0) throw StateError('Receptor no encontrado.');
+    return index;
+  }
+
+  void _ensureReceiverUnreferenced(String id) {
+    if (_payments.any((p) =>
+        p.configuration.any((line) => line.receiverId == id) ||
+        p.snapshot.any((line) => line.receiverId == id))) {
+      throw StateError(
+          'El receptor conserva comisiones o referencias contractuales; no se permite esta operación.');
+    }
+  }
+
+  DispersionReceiverModel _updatedReceiver(DispersionReceiverModel receiver,
+          {String? name, bool? active}) =>
+      DispersionReceiverModel(
+        id: receiver.id,
+        conceptId: receiver.conceptId,
+        concept: receiver.concept,
+        name: name ?? receiver.name,
+        active: active ?? receiver.active,
+        external: receiver.external,
+        userId: receiver.userId,
+        role: receiver.role,
+      );
+
   CommissionSnapshotModel disperseDemo({
     required String paymentId,
     required String commissionId,
@@ -285,7 +392,7 @@ class ComisionesRepository {
         payment.snapshot.indexWhere((item) => item.id == commissionId);
     if (itemIndex < 0) throw StateError('Comisión demo no disponible.');
     final commission = payment.snapshot[itemIndex];
-    if (commission.status != 'Pendiente de dispersión') {
+    if (commission.status != 'pendiente') {
       throw StateError('Solo se dispersan comisiones pendientes.');
     }
     final updatedCommission = commission.copyWithStatus(
@@ -307,4 +414,19 @@ class ComisionesRepository {
       throw StateError('Esta operación requiere rol administrativo.');
     }
   }
+}
+
+String _personName(Object? value) {
+  final person = apiMap(value);
+  return [
+    person['nombre'],
+    person['apellido_paterno'],
+    person['apellido_materno']
+  ].whereType<String>().where((part) => part.trim().isNotEmpty).join(' ');
+}
+
+String? _validatedAt(Map<String, dynamic> payment) {
+  final history = payment['historial_estados_pago'];
+  if (history is! List || history.isEmpty) return null;
+  return apiMap(history.first)['fecha_cambio'] as String?;
 }

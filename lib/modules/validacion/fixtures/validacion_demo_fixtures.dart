@@ -21,7 +21,7 @@ abstract final class ValidacionDemoFixtures {
           id: 'demo-validation-2',
           title: 'PG-2025-0503',
           subtitle: 'Rosa Elena Pacheco · 23 may. 2025',
-          status: 'Pendiente de autorización',
+          status: 'por autorizar',
           amount: '\$42,500'),
       DemoRecord(
           id: 'demo-validation-3',

@@ -5,8 +5,8 @@ import 'prenomina_movement_model.dart';
 class PrenominaModel {
   const PrenominaModel({
     required this.id,
-    this.payrollId,
     this.backendTotal,
+    this.createdAt,
     required this.cutId,
     required this.cutName,
     required this.period,
@@ -18,8 +18,8 @@ class PrenominaModel {
   });
 
   final String id;
-  final String? payrollId;
   final Decimal? backendTotal;
+  final String? createdAt;
   final String cutId;
   final String cutName;
   final String period;

@@ -59,6 +59,12 @@ const shellItems = <ShellItem>[
     section: ShellSection.finanzas,
   ),
   ShellItem(
+    label: 'Pagos programados',
+    path: '/pagos-programados',
+    icon: Icons.event_outlined,
+    section: ShellSection.finanzas,
+  ),
+  ShellItem(
     label: 'Validación',
     path: '/validacion',
     icon: Icons.fact_check_outlined,

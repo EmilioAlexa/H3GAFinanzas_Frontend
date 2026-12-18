@@ -116,7 +116,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/pagos-programados',
-            builder: (context, state) => const pagos.PagosProgramadosPage(),
+            builder: (context, state) => pagos.PagosProgramadosPage(
+              initialStatus: state.uri.queryParameters['estado'],
+              notificationId: state.uri.queryParameters['aviso'],
+            ),
           ),
           GoRoute(
             path: '/pagos-programados/nuevo',
@@ -144,6 +147,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: '/comisiones/contratos/:id/configuracion',
             builder: (context, state) => comisiones.ComisionConfiguracionPage(
               contractId: state.pathParameters['id']!,
+              paymentId: state.uri.queryParameters['pago'],
             ),
           ),
           GoRoute(

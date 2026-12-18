@@ -1,3 +1,4 @@
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,24 +8,37 @@ import '../../../../app/theme/app_theme.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/responsive/responsive.dart';
 import '../../../../core/responsive/window_size_class.dart';
+import '../../../../core/utils/financial_date_format.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_badge.dart';
 import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_state_panel.dart';
+import '../../../../core/widgets/record_retirement_dialog.dart';
 import '../../../auth/auth.dart';
 import '../../controllers/pagos_controller.dart';
+import '../../models/evidencia_pago_model.dart';
 import '../../models/pago_model.dart';
 import '../../models/pago_review_policy.dart';
+import '../../models/payment_api_error.dart';
 import '../widgets/payment_evidence_widgets.dart';
 
-class PagoDetallePage extends ConsumerWidget {
+class PagoDetallePage extends ConsumerStatefulWidget {
   const PagoDetallePage({required this.paymentId, super.key});
 
   final String paymentId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PagoDetallePage> createState() => _PagoDetallePageState();
+}
+
+class _PagoDetallePageState extends ConsumerState<PagoDetallePage> {
+  bool _deletingEvidence = false;
+
+  String get paymentId => widget.paymentId;
+
+  @override
+  Widget build(BuildContext context) {
     final session = ref.watch(authControllerProvider).valueOrNull;
     if (session == null) {
       return const AppStatePanel(
@@ -54,11 +68,11 @@ class PagoDetallePage extends ConsumerWidget {
         message: 'El registro puede no estar disponible para este perfil.',
       );
     }
-    return _content(context, session, payment);
+    return _content(context, ref, session, payment);
   }
 
-  Widget _content(
-      BuildContext context, AuthSessionModel session, PagoModel payment) {
+  Widget _content(BuildContext context, WidgetRef ref, AuthSessionModel session,
+      PagoModel payment) {
     final compact = Responsive.of(context) == WindowSizeClass.compacto;
     final evidenceAnchor = GlobalKey();
     final canOpenReview =
@@ -78,9 +92,8 @@ class PagoDetallePage extends ConsumerWidget {
                 'Cliente': payment.clienteNombre,
                 'Contrato': payment.contratoFolio,
                 'Servicio': payment.servicioNombre,
-                'Número de pago': payment.numeroPago == null
-                    ? '—'
-                    : '${payment.numeroPago} de ${payment.cantidadPagos ?? '—'}',
+                'Número de pago':
+                    payment.numeroPago == null ? '—' : payment.scheduleLabel,
                 'Importe del pago': MoneyFormatter.format(payment.monto),
                 'Fecha de pago': payment.fechaPago == null
                     ? 'Sin fecha histórica'
@@ -107,21 +120,50 @@ class PagoDetallePage extends ConsumerWidget {
       context,
       'Comprobante',
       [
+        if (_deletingEvidence) const LinearProgressIndicator(),
         if (!AppEnv.demoMode &&
             payment.estado != 'Validado' &&
-            payment.estado != 'Cancelado')
+            payment.estado != 'Cancelado' &&
+            payment.estado != 'Pendiente de autorización' &&
+            !payment.coordinatedCorrection)
           PaymentEvidenceUploadButton(paymentId: payment.id),
         if (payment.evidencias.isEmpty) const Text('Sin evidencias adjuntas.'),
         for (final file in payment.evidencias)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.description_outlined,
-                color: AppTheme.secondaryDark),
-            title:
-                Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-                '${file.mimeType} · ${_size(file.sizeBytes)}${file.vigente ? '' : ' · Sustituida (histórica)'}'),
-            onTap: () => showPaymentEvidence(context, file),
+          Material(
+            type: MaterialType.transparency,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.description_outlined,
+                  color: AppTheme.secondaryDark),
+              title:
+                  Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text([
+                file.mimeType,
+                _size(file.sizeBytes),
+                if (!file.vigente)
+                  switch (file.deletion) {
+                    'eliminada' => 'Eliminada definitivamente',
+                    'pendiente' => 'Borrado pendiente',
+                    _ => file.retiredReason == null
+                        ? 'Sustituida (histórica)'
+                        : 'Retirada · ${file.retiredReason}',
+                  },
+              ].join(' · ')),
+              trailing: file.canRetire || file.canRetryDeletion
+                  ? IconButton(
+                      tooltip: file.canRetryDeletion
+                          ? 'Reintentar borrado'
+                          : 'Eliminar evidencia',
+                      onPressed: _deletingEvidence
+                          ? null
+                          : () => _deleteEvidence(context, file),
+                      icon: const Icon(Icons.remove_circle_outline),
+                    )
+                  : null,
+              onTap: file.deletion == null
+                  ? () => showPaymentEvidence(context, file)
+                  : null,
+            ),
           ),
       ],
       key: evidenceAnchor,
@@ -140,7 +182,7 @@ class PagoDetallePage extends ConsumerWidget {
             eyebrow: 'Pago ${payment.folio}',
             title: payment.numeroPago == null
                 ? payment.folio
-                : 'Mensualidad ${payment.numeroPago} de ${payment.cantidadPagos ?? '—'}',
+                : payment.scheduleLabel,
             description:
                 'Registrado el ${payment.fechaRegistro == null ? 'Sin fecha de registro' : MoneyFormatter.formatDate(payment.fechaRegistro!)}',
             actions: [
@@ -219,10 +261,41 @@ class PagoDetallePage extends ConsumerWidget {
     );
   }
 
+  Future<void> _deleteEvidence(
+      BuildContext context, EvidenciaPagoModel file) async {
+    if (_deletingEvidence) return;
+    final reason = file.canRetryDeletion
+        ? file.retiredReason
+        : await confirmFileDeletion(context,
+            title: '¿Eliminar evidencia?', fileName: file.name);
+    if (!context.mounted || reason == null || _deletingEvidence) return;
+    setState(() => _deletingEvidence = true);
+    try {
+      await ref
+          .read(pagosRepositoryProvider)
+          .deleteEvidence(paymentId, file.id, reason);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Evidencia eliminada definitivamente.')),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(paymentApiMessage(error))));
+      }
+    } finally {
+      if (mounted) {
+        ref.invalidate(pagoDetailProvider(paymentId));
+        setState(() => _deletingEvidence = false);
+      }
+    }
+  }
+
   Widget _stateHistory(BuildContext context, PagoModel payment) {
     const states = [
       'Pendiente de revisión financiera',
-      'Pendiente de autorización',
+      'por autorizar',
       'Validado',
     ];
     final activeIndex = _stateIndex(payment.estado);
@@ -247,10 +320,11 @@ class PagoDetallePage extends ConsumerWidget {
       const Divider(height: AppTheme.space5),
       for (final correction in payment.correcciones)
         ListTile(
-            leading: const Icon(Icons.edit_note),
-            title: Text('Corrección · ${correction['fecha_correccion']}'),
-            subtitle: Text(
-                'Actor: ${correction['actor_id']}\n${correction['motivo']}\nImporte: ${correction['monto_anterior']} → ${correction['monto_nuevo']}\nMétodo: ${correction['forma_pago_id_anterior']} → ${correction['forma_pago_id_nueva']}')),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.edit_note, color: AppTheme.secondaryDark),
+          title: Text(_correctionSummary(correction),
+              style: const TextStyle(fontSize: 12)),
+        ),
       if (payment.historial.isEmpty)
         const Text('Sin movimientos de historial.'),
       for (final entry in payment.historial)
@@ -260,6 +334,27 @@ class PagoDetallePage extends ConsumerWidget {
           title: Text(entry, style: const TextStyle(fontSize: 12)),
         ),
     ]);
+  }
+
+  String _correctionSummary(Map<String, dynamic> correction) {
+    final actor = correction['actor_nombre'] as String?;
+    final before = Decimal.tryParse('${correction['monto_anterior']}');
+    final after = Decimal.tryParse('${correction['monto_nuevo']}');
+    final oldMethod = correction['forma_pago_anterior'] as String?;
+    final newMethod = correction['forma_pago_nueva'] as String?;
+    return [
+      [
+        FinancialDateFormat.instant(correction['fecha_correccion']),
+        'Corrección',
+        actor == null || actor.trim().isEmpty ? 'Usuario histórico' : actor,
+        if (correction['motivo'] case final String reason) reason,
+      ].join(' · '),
+      if (before != null && after != null && before != after)
+        'Importe: ${MoneyFormatter.format(before)} → ${MoneyFormatter.format(after)}',
+      if (correction['forma_pago_id_anterior'] !=
+          correction['forma_pago_id_nueva'])
+        'Método de pago: ${oldMethod ?? 'No registrado'} → ${newMethod ?? 'No registrado'}',
+    ].join('\n');
   }
 
   Widget _progressRow(String label, int index, int activeIndex,
@@ -375,7 +470,7 @@ class PagoDetallePage extends ConsumerWidget {
 
   int _stateIndex(String status) => switch (status) {
         'Por revisar' || 'Pendiente de revisión financiera' => 0,
-        'Pendiente de autorización' => 1,
+        'por autorizar' => 1,
         'Validado' => 2,
         _ => -1,
       };

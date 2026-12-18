@@ -9,8 +9,12 @@ import '../../../app/config/env.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/platform/selected_file.dart';
 import '../../auth/auth.dart';
+import '../../pagos/models/pago_model.dart';
+import '../../pagos/models/pago_programado_model.dart';
+import '../../pagos/repositories/pagos_repository.dart';
 import '../fixtures/contratos_demo_fixtures.dart';
 import '../models/contract_document_model.dart';
+import '../models/contract_state_change.dart';
 import '../models/contrato_model.dart';
 import '../models/penalizacion_model.dart';
 import '../models/servicio_model.dart';
@@ -61,6 +65,76 @@ class ContratosRepository {
     return rows;
   }
 
+  Future<Map<String, dynamic>> followup(String id) async {
+    if (demoMode) throw StateError('Seguimiento disponible en modo real');
+    return (await dio!
+            .get<Map<String, dynamic>>('/finanzas/contratos/$id/seguimiento'))
+        .data!;
+  }
+
+  Future<Map<String, dynamic>> updateFollowup(
+          String id, Map<String, Object?> payload) async =>
+      (await dio!.patch<Map<String, dynamic>>(
+              '/finanzas/contratos/$id/seguimiento',
+              data: payload))
+          .data!;
+  Future<List<PagoProgramadoModel>> scheduledForContract(String id) async {
+    final rows = await PagosRepository(dio: dio)
+        .readAll('/finanzas/pagos-programados', filters: {'contrato_id': id});
+    return rows
+        .where((row) => row['contrato_id'] == id)
+        .map((row) => PagoProgramadoModel.fromJson({
+              ...row,
+              // A missing computed state must remain unknown in this read-only detail;
+              // the stored legacy state is not an alternative operational calculation.
+              if (row['estado_operativo'] == null)
+                'estados_pago_programado': null,
+            }))
+        .toList();
+  }
+
+  Future<List<PagoModel>> paymentsForContract(String id) async =>
+      (await PagosRepository(dio: dio).payments(filters: {'contrato_id': id}))
+          .where((row) => row.contratoId == id)
+          .toList();
+
+  Future<List<Map<String, dynamic>>> contractHistory(String id) async =>
+      ((await dio!.get<Map<String, dynamic>>(
+                  '/finanzas/contratos/$id/historial'))
+              .data!['data'] as List)
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList();
+
+  Future<List<Map<String, dynamic>>> apdModalities() async => ((await dio!
+              .get<Map<String, dynamic>>('/finanzas/contratos/modalidades-apd'))
+          .data!['data'] as List)
+      .map((e) => Map<String, dynamic>.from(e as Map))
+      .toList();
+  Future<void> saveApdModality(Map<String, Object?> payload, {int? id}) async {
+    if (id == null) {
+      await dio!
+          .post<dynamic>('/finanzas/contratos/modalidades-apd', data: payload);
+    } else {
+      await dio!.patch<dynamic>('/finanzas/contratos/modalidades-apd/$id',
+          data: payload);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> apdProviders() async => ((await dio!
+              .get<Map<String, dynamic>>('/finanzas/contratos/proveedores-apd'))
+          .data!['data'] as List)
+      .map((e) => Map<String, dynamic>.from(e as Map))
+      .toList();
+  Future<void> saveApdProvider(Map<String, Object?> payload, {int? id}) async {
+    if (id == null) {
+      await dio!
+          .post<dynamic>('/finanzas/contratos/proveedores-apd', data: payload);
+    } else {
+      await dio!.patch<dynamic>('/finanzas/contratos/proveedores-apd/$id',
+          data: payload);
+    }
+  }
+
   Future<List<ContractDocument>> documents(String id) async => ((await dio!
               .get<List<dynamic>>('/finanzas/contratos/$id/documentos'))
           .data!)
@@ -74,6 +148,10 @@ class ContratosRepository {
         await dio!.post<dynamic>('/finanzas/contratos/$id/documentos',
             data: FormData.fromMap({
               'solicitud_id': pending.requestId,
+              if (pending.replacedId != null)
+                'sustituye_id': pending.replacedId,
+              if (pending.replacedId != null) 'eliminar_original': 'true',
+              if (pending.reason != null) 'motivo': pending.reason,
               'file': MultipartFile.fromBytes(pending.file.bytes,
                   filename: pending.file.name,
                   contentType: MediaType.parse(mime))
@@ -86,6 +164,13 @@ class ContratosRepository {
       throw const FormatException(
           'La respuesta no confirma la persistencia del documento');
     }
+  }
+
+  Future<void> deleteDocument(
+      String contractId, String documentId, String reason) async {
+    await dio!.patch<void>(
+        '/finanzas/contratos/$contractId/documentos/$documentId/eliminar',
+        data: {'motivo': reason});
   }
 
   Future<Uint8List> documentBytes(String id, String documentId) async =>
@@ -135,6 +220,51 @@ class ContratosRepository {
             .patch<Map<String, dynamic>>('/finanzas/contratos/$id',
                 data: {'observaciones': observations}))
         .data!);
+    final index = _realContracts.indexWhere((e) => e.id == id);
+    if (index >= 0) _realContracts[index] = contract;
+    return contract;
+  }
+
+  Future<Map<String, dynamic>?> correctionOptions(String id) async {
+    if (demoMode) return null;
+    final data = (await dio!.get<Map<String, dynamic>>(
+            '/finanzas/contratos/$id/condiciones/opciones'))
+        .data;
+    return data?['valores'] is Map ? data : null;
+  }
+
+  Future<Map<String, dynamic>?> correctConditions(
+      String id, Map<String, Object?> payload) async {
+    if (demoMode) throw StateError('Corrección no disponible en demo');
+    final data = (await dio!.patch<Map<String, dynamic>>(
+            '/finanzas/contratos/$id/condiciones',
+            data: payload))
+        .data!;
+    final contract = ContratoModel.fromJson(data);
+    final index = _realContracts.indexWhere((c) => c.id == id);
+    if (index >= 0) _realContracts[index] = contract;
+    final options = data['correccion'];
+    return options is Map
+        ? Map<String, dynamic>.from(options)
+        : await correctionOptions(id);
+  }
+
+  Future<bool> stateChangeAvailable(String id) async {
+    if (demoMode) return false;
+    final response = await dio!
+        .get<Map<String, dynamic>>('/finanzas/contratos/$id/estado/opciones');
+    return response.data?['disponible'] == true;
+  }
+
+  Future<ContratoModel> changeState(
+      String id, ContractStateChange change) async {
+    if (demoMode) {
+      throw StateError('El modo demo conserva la edición de observaciones');
+    }
+    final response = await dio!.patch<Map<String, dynamic>>(
+        '/finanzas/contratos/$id/estado',
+        data: change.toJson());
+    final contract = ContratoModel.fromJson(response.data!);
     final index = _realContracts.indexWhere((e) => e.id == id);
     if (index >= 0) _realContracts[index] = contract;
     return contract;
@@ -211,6 +341,9 @@ class ContratosRepository {
     String? advisorId,
     String? advisorName,
     List<SelectedFile> documentos = const [],
+    String? periodoContrato,
+    DateTime? fechaTerminoEstimada,
+    bool? plazoIndefinido,
   }) {
     _requireDemoMode();
     final service = ContratosDemoFixtures.services
@@ -232,6 +365,9 @@ class ContratosRepository {
       asesorNombre: isAdvisor ? currentUserName : advisorName!,
       estadoNombre: estadoNombre,
       documentos: List.unmodifiable(documentos),
+      periodoContrato: periodoContrato,
+      fechaTerminoEstimada: fechaTerminoEstimada,
+      plazoIndefinido: plazoIndefinido,
       assignedToCurrentAdvisor: isAdvisor,
     );
     _contracts.insert(0, contract);
@@ -263,6 +399,9 @@ class ContratosRepository {
       totalPagar: current.totalPagar,
       montoMensual: current.montoMensual,
       saldoPendiente: current.saldoPendiente,
+      periodoContrato: current.periodoContrato,
+      fechaTerminoEstimada: current.fechaTerminoEstimada,
+      plazoIndefinido: current.plazoIndefinido,
       documentos: current.documentos,
       creadoEn: current.creadoEn,
       clienteNombre: current.clienteNombre,

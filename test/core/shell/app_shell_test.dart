@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:h3ga_finanzas/app/theme/app_theme.dart';
 import 'package:h3ga_finanzas/core/shell/app_shell.dart';
 import 'package:h3ga_finanzas/modules/auth/auth.dart';
+import 'package:h3ga_finanzas/modules/pagos/pagos.dart';
 
 void main() {
   testWidgets('shell uses sidebar on web and bottom navigation on compact',
@@ -33,13 +34,16 @@ void main() {
       tester.view.physicalSize = size;
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            pagosRepositoryProvider.overrideWithValue(_ShellPagosRepository()),
+          ],
           child: MaterialApp.router(
             theme: AppTheme.light,
             routerConfig: router,
           ),
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
     }
 
     await pump(const Size(1280, 900));
@@ -56,4 +60,14 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+}
+
+class _ShellPagosRepository extends PagosRepository {
+  @override
+  Future<List<PagoModel>> payments(
+          {Map<String, dynamic> filters = const {}}) async =>
+      [];
+
+  @override
+  Future<List<PagoProgramadoModel>> scheduled({String? contractId}) async => [];
 }

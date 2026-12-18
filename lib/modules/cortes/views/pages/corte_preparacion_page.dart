@@ -115,6 +115,13 @@ class CortePreparacionPage extends ConsumerWidget {
           ]);
         }),
         const SizedBox(height: AppTheme.space4),
+        if (cut.generationBlockMessage != null) ...[
+          AppNotice(
+            text: cut.generationBlockMessage!,
+            type: AppNoticeType.warning,
+          ),
+          const SizedBox(height: AppTheme.space4),
+        ],
         if (cut.status == 'En preparación')
           _actionBanner(context, ref, session, cut),
         if (cut.status != 'En preparación')
@@ -248,7 +255,11 @@ class CortePreparacionPage extends ConsumerWidget {
               color: AppTheme.surfaceSecondary,
               borderRadius: BorderRadius.circular(AppTheme.radiusField),
             ),
-            child: Text(CutPeriodFormatter.dateChip(movement.paymentDate),
+            child: Text(
+                switch (movement.paymentDate) {
+                  final date? => CutPeriodFormatter.dateChip(date),
+                  null => 'Sin fecha',
+                },
                 style: const TextStyle(
                   color: AppTheme.muted,
                   fontSize: 11,
@@ -322,34 +333,42 @@ class CortePreparacionPage extends ConsumerWidget {
                 ),
               ]),
             ),
-            FilledButton.icon(
-              onPressed: () => _confirmTransition(
-                context,
-                ref,
-                session,
-                cut,
-                action: 'generar',
-                title: 'Generar corte',
-                description:
-                    'El corte quedará listo para continuar el proceso.',
-                successMessage: 'Corte abierto.',
-              ),
-              icon: const Icon(Icons.check),
-              label: const Text('Confirmar preparación'),
-            ),
-            TextButton.icon(
-              onPressed: () => _confirmTransition(
-                context,
-                ref,
-                session,
-                cut,
-                action: 'cancelar',
-                title: 'Cancelar corte',
-                description: 'El corte quedará cancelado.',
-                successMessage: 'Corte cancelado.',
-              ),
-              icon: const Icon(Icons.close),
-              label: const Text('Cancelar corte'),
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppTheme.space3,
+              runSpacing: AppTheme.space3,
+              children: [
+                FilledButton.icon(
+                  onPressed: cut.canGenerate ? () => _confirmTransition(
+                    context,
+                    ref,
+                    session,
+                    cut,
+                    action: 'generar',
+                    title: 'Generar corte',
+                    description:
+                        'El corte quedará listo para continuar el proceso.',
+                    successMessage: 'Corte abierto.',
+                  ) : null,
+                  icon: const Icon(Icons.check),
+                  label: const Text('Confirmar preparación'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _confirmTransition(
+                    context,
+                    ref,
+                    session,
+                    cut,
+                    action: 'cancelar',
+                    title: 'Cancelar corte',
+                    description: 'El corte quedará cancelado.',
+                    successMessage: 'Corte cancelado.',
+                  ),
+                  icon: const Icon(Icons.close),
+                  label: const Text('Cancelar corte'),
+                ),
+              ],
             ),
           ],
         ),
@@ -419,7 +438,11 @@ class CortePreparacionPage extends ConsumerWidget {
       } catch (error) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(error.toString())),
+            SnackBar(
+              content: Text(ref
+                  .read(cortesRepositoryProvider)
+                  .userFacingWriteError(error)),
+            ),
           );
         }
       }

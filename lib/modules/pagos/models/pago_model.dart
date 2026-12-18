@@ -1,5 +1,6 @@
 import 'package:decimal/decimal.dart';
 
+import '../../../core/utils/scheduled_payment_label.dart';
 import 'evidencia_pago_model.dart';
 import 'pago_api_mapping.dart';
 
@@ -20,6 +21,7 @@ class PagoModel {
     required this.fechaPago,
     this.numeroPago,
     this.cantidadPagos,
+    this.tipoCobroNombre,
     required this.referencia,
     required this.observaciones,
     required this.evidencias,
@@ -35,6 +37,7 @@ class PagoModel {
     this.recibidoPorNombre,
     this.lugarRecepcion,
     this.correcciones = const [],
+    this.coordinatedCorrection = false,
   });
 
   factory PagoModel.fromJson(Map<String, dynamic> json,
@@ -42,6 +45,7 @@ class PagoModel {
       List<String> history = const [],
       List<Map<String, dynamic>> corrections = const []}) {
     final contract = pagoMap(json['contratos']);
+    final schedule = pagoMap(json['pagos_programados']);
     final method = pagoMap(json['formas_pago'])['nombre'] as String? ?? '';
     return PagoModel(
       id: json['id'] as String,
@@ -61,7 +65,9 @@ class PagoModel {
       fechaPago: pagoInstant(json['fecha_pago']),
       fechaRegistro: pagoInstant(json['fecha_registro']),
       registradoPor: json['registrado_por'] as String?,
-      numeroPago: pagoMap(json['pagos_programados'])['numero_pago'] as int?,
+      coordinatedCorrection: json['reenvio_coordinado'] == true,
+      numeroPago: schedule['numero_pago'] as int?,
+      tipoCobroNombre: pagoMap(schedule['tipos_cobro'])['nombre'] as String?,
       cantidadPagos: contract['cantidad_pagos'] as int?,
       referencia: json['referencia_pago'] as String? ?? '',
       observaciones: json['observaciones'] as String? ?? '',
@@ -86,6 +92,7 @@ class PagoModel {
   final String? recibidoPorNombre;
   final String? lugarRecepcion;
   final List<Map<String, dynamic>> correcciones;
+  final bool coordinatedCorrection;
   final String id;
   final String folio;
   final String contratoId;
@@ -101,6 +108,7 @@ class PagoModel {
   final DateTime? fechaPago;
   final int? numeroPago;
   final int? cantidadPagos;
+  final String? tipoCobroNombre;
   final String referencia;
   final String observaciones;
   final List<EvidenciaPagoModel> evidencias;
@@ -109,6 +117,13 @@ class PagoModel {
   final String? folioRecibo;
   final String? recibidoPor;
   final bool assignedToCurrentAdvisor;
+
+  String get scheduleLabel => scheduledPaymentLabel(
+        number: numeroPago,
+        total: cantidadPagos,
+        service: servicioNombre,
+        collectionType: tipoCobroNombre,
+      );
 
   bool get hasEvidenceForApproval => evidencias
       .any((evidence) => evidence.vigente && evidence.tipoCompatibleConMetodo);
@@ -134,6 +149,7 @@ class PagoModel {
         fechaPago: fechaPago,
         numeroPago: numeroPago,
         cantidadPagos: cantidadPagos,
+        tipoCobroNombre: tipoCobroNombre,
         referencia: referencia,
         observaciones: observaciones,
         evidencias: evidencias,

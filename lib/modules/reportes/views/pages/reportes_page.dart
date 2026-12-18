@@ -1,5 +1,4 @@
 import 'package:decimal/decimal.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,7 +8,6 @@ import '../../../../app/theme/app_theme.dart';
 import '../../../../core/export/report_export_service.dart';
 import '../../../../core/platform/file_platform_factory.dart';
 import '../../../../core/responsive/responsive.dart';
-import '../../../../core/responsive/window_size_class.dart';
 import '../../../../core/utils/dialog_lifecycle.dart';
 import '../../../../core/utils/money_formatter.dart';
 import '../../../../core/widgets/app_back_button.dart';
@@ -28,6 +26,7 @@ import '../../models/report_filters_model.dart';
 import '../../models/report_point_model.dart';
 import '../../models/report_row_model.dart';
 import '../../models/report_type_model.dart';
+import '../widgets/report_charts.dart';
 
 class ReportesPage extends ConsumerWidget {
   const ReportesPage({this.reportType, super.key});
@@ -37,7 +36,9 @@ class ReportesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final repository = ref.read(reportesRepositoryProvider);
-    final filters = repository.demoMode ? ref.watch(reportesControllerProvider) : ref.watch(appliedReportFiltersProvider);
+    final filters = repository.demoMode
+        ? ref.watch(reportesControllerProvider)
+        : ref.watch(appliedReportFiltersProvider);
     if (!repository.demoMode) {
       final types = reportType == null
           ? [ReportType.ingresos, ReportType.imss, ReportType.comisionesDestino]
@@ -90,10 +91,11 @@ class _ReportOverview extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final income = _applyOverviewFilters(
-      reports.firstWhere((r) => r.type == ReportType.ingresos),
-      filters,
-    );
+    final sourceIncome =
+        reports.firstWhere((r) => r.type == ReportType.ingresos);
+    final income = _applyOverviewFilters(sourceIncome, filters);
+    final demoServiceFilter = !sourceIncome.serverCalculated &&
+        filters.service != 'Todos los servicios';
     final imss = reports.firstWhere((r) => r.type == ReportType.imss);
     final commissions =
         reports.firstWhere((r) => r.type == ReportType.comisionesDestino);
@@ -128,14 +130,18 @@ class _ReportOverview extends ConsumerWidget {
               label:
                   'Ingresos validados · ${filters.granularity.toLowerCase()}',
               value: _compactMoney(income.total),
-              detail: 'Últimas 8 semanas',
+              detail: income.serverCalculated
+                  ? 'Período consultado'
+                  : 'Últimas 8 semanas',
               icon: Icons.show_chart_outlined,
             ),
             AppMetricCard(
               label: 'Variación',
-              value: income.serverCalculated && income.variation == null
-                  ? 'Sin base comparable'
-                  : '${variation >= Decimal.zero ? '+' : ''}${variation.toStringAsFixed(1)}%',
+              value: !filters.compare
+                  ? 'Sin comparar'
+                  : income.serverCalculated && income.variation == null
+                      ? 'No calculable'
+                      : '${variation >= Decimal.zero ? '+' : ''}${variation.toStringAsFixed(1)}%',
               detail: 'vs. periodo anterior',
               icon: Icons.trending_up,
               tone: AppMetricTone.info,
@@ -177,38 +183,63 @@ class _ReportOverview extends ConsumerWidget {
         }),
         const SizedBox(height: AppTheme.space4),
         LayoutBuilder(builder: (context, constraints) {
-          final chart = _panel(
-            context,
-            title: 'Ingresos validados por periodo',
-            subtitle: '${filters.granularity} · pagos validados',
-            child: _incomeChart(
-              context,
-              income,
-              filters.compare,
-              filters.granularity,
-            ),
-          );
+          final desktop = Responsive.isExpanded(constraints.maxWidth);
+          final chart = LayoutBuilder(
+              builder: (context, panelConstraints) => _panel(
+                    context,
+                    key: const ValueKey('reports-income-panel'),
+                    expandContent: desktop && panelConstraints.hasBoundedHeight,
+                    title: 'Ingresos validados por periodo',
+                    subtitle: '${filters.granularity} · pagos validados',
+                    child: ReportIncomeChart(
+                      expandPlot: desktop && panelConstraints.hasBoundedHeight,
+                      report: sourceIncome,
+                      filters: filters,
+                      points: demoServiceFilter
+                          ? const []
+                          : _chartPoints(sourceIncome, filters),
+                    ),
+                  ));
           final service = _panel(
             context,
+            key: const ValueKey('reports-service-panel'),
             title: 'Distribución por servicio',
             subtitle: 'Ingresos del periodo',
-            child: _serviceChart(context, income),
+            child: ReportDistributionChart(
+              rows: demoServiceFilter
+                  ? sourceIncome.serviceBreakdown
+                      .where((row) => row.title == filters.service)
+                      .toList()
+                  : sourceIncome.serviceBreakdown,
+              filters: filters,
+              expectedTotal:
+                  demoServiceFilter ? income.total : sourceIncome.total,
+              isServiceBreakdown: true,
+              compactLayout: desktop,
+            ),
           );
-          if (!Responsive.isExpanded(constraints.maxWidth)) {
+          if (!desktop) {
             return Column(children: [
               chart,
               const SizedBox(height: AppTheme.space4),
               service,
             ]);
           }
-          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(flex: 3, child: chart),
-            const SizedBox(width: AppTheme.space4),
-            Expanded(flex: 2, child: service),
-          ]);
+          return Table(
+            defaultVerticalAlignment:
+                TableCellVerticalAlignment.intrinsicHeight,
+            columnWidths: const {
+              0: FlexColumnWidth(3),
+              1: FixedColumnWidth(AppTheme.space4),
+              2: FlexColumnWidth(2),
+            },
+            children: [
+              TableRow(children: [chart, const SizedBox.shrink(), service])
+            ],
+          );
         }),
         const SizedBox(height: AppTheme.space4),
-        _commissionStrip(context, commissions),
+        _commissionStrip(context, commissions, filters),
         const SizedBox(height: AppTheme.space4),
         _reportLinks(context, [
           for (final type in ReportType.values)
@@ -271,8 +302,10 @@ class _ReportDetail extends ConsumerWidget {
                     report.comparisonTotal != null &&
                     (!report.serverCalculated || report.variation != null)
                 ? '${(report.variation ?? _variation(report.total, report.comparisonTotal!)).toStringAsFixed(1)}%'
-                : 'Sin comparar',
-            detail: 'Periodo anterior de igual duración',
+                : filters.compare && report.comparisonTotal != null
+                    ? 'No calculable'
+                    : 'Sin comparar',
+            detail: 'Periodo equivalente anterior',
             icon: Icons.compare_arrows,
             tone: AppMetricTone.info,
           );
@@ -295,17 +328,16 @@ class _ReportDetail extends ConsumerWidget {
             context,
             title: 'Ingresos validados por periodo',
             subtitle: 'Totales  · solo pagos validados',
-            child: _incomeChart(
-              context,
-              report,
-              filters.compare,
-              filters.granularity,
+            child: ReportIncomeChart(
+              report: report,
+              filters: filters,
+              points: _chartPoints(report, filters),
             ),
           )
         else if (report.type == ReportType.imss)
           _imssNotice(context)
         else if (report.type == ReportType.comisionesDestino)
-          _commissionStrip(context, report),
+          _commissionStrip(context, report, filters),
         const SizedBox(height: AppTheme.space4),
         _detailTable(context, report.type, rows),
       ]),
@@ -325,6 +357,14 @@ class _ReportFilters extends ConsumerWidget {
     final filters = ref.watch(reportesControllerProvider);
     final showSaleType = reportType == ReportType.comisionesTipoVenta;
     final showMethod = reportType == ReportType.pagosMetodo;
+    final methods = controller.demoMode
+        ? const ['Todos los métodos', 'Transferencia', 'Depósito', 'Efectivo']
+        : const [
+            'Todos los métodos',
+            'Transferencia bancaria',
+            'Depósito bancario',
+            'Efectivo'
+          ];
     if (reportType == null) {
       return Container(
         padding: const EdgeInsets.all(AppTheme.space4),
@@ -333,67 +373,69 @@ class _ReportFilters extends ConsumerWidget {
           borderRadius: BorderRadius.circular(AppTheme.radius),
           border: Border.all(color: AppTheme.line),
         ),
-        child: Wrap(
-          spacing: AppTheme.space3,
-          runSpacing: AppTheme.space3,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          children: [
-            _fixedSelect(
-              label: 'Periodo',
-              value: filters.granularity,
-              values: const ['Semanal', 'Mensual', 'Anual'],
-              onChanged: (value) {
-                if (value != null) controller.setGranularity(value);
-              },
-            ),
-            _fixedSelect(
-              label: 'Servicio',
-              value: filters.service,
-              values: const [
-                'Todos los servicios',
-                'Modalidad 10',
-                'Modalidad 40',
-                'M40 Retroactiva',
-                'APD',
-              ],
-              onChanged: (value) {
-                if (value != null) controller.setService(value);
-              },
-            ),
-            _fixedSelect(
-              label: 'Tipo de venta',
-              value: filters.saleType,
-              values: const ['Todos los tipos', 'Cambaceo', 'Marketing'],
-              onChanged: (value) {
-                if (value != null) controller.setSaleType(value);
-              },
-            ),
-            _fixedSelect(
-              label: 'Método de pago',
-              value: filters.paymentMethod,
-              values: const [
-                'Todos los métodos',
-                'Transferencia',
-                'Depósito',
-                'Efectivo',
-              ],
-              onChanged: (value) {
-                if (value != null) controller.setPaymentMethod(value);
-              },
-            ),
-            FilledButton(
-              onPressed: () {
-                controller.apply();
-                ref.read(appliedReportFiltersProvider.notifier).state =
-                    ref.read(reportesControllerProvider);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Filtros aplicados.')),
-                );
-              },
-              child: const Text('Aplicar filtros'),
-            ),
-          ],
-        ),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _appliedPeriod(context),
+          Wrap(
+            spacing: AppTheme.space3,
+            runSpacing: AppTheme.space3,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              _dateFilter(context,
+                  label: 'Desde',
+                  value: filters.from,
+                  onChanged: controller.setFrom),
+              _dateFilter(context,
+                  label: 'Hasta',
+                  value: filters.to,
+                  onChanged: controller.setTo),
+              _fixedSelect(
+                label: 'Periodo',
+                value: filters.granularity,
+                values: const ['Semanal', 'Mensual', 'Anual'],
+                onChanged: (value) {
+                  if (value != null) controller.setGranularity(value);
+                },
+              ),
+              _fixedSelect(
+                label: 'Servicio',
+                value: filters.service,
+                values: const [
+                  'Todos los servicios',
+                  'Modalidad 10',
+                  'Modalidad 40',
+                  'M40 Retroactiva',
+                  'APD',
+                ],
+                onChanged: (value) {
+                  if (value != null) controller.setService(value);
+                },
+              ),
+              _fixedSelect(
+                label: 'Tipo de venta',
+                value: filters.saleType,
+                values: const ['Todos los tipos', 'Cambaceo', 'Marketing'],
+                onChanged: (value) {
+                  if (value != null) controller.setSaleType(value);
+                },
+              ),
+              _fixedSelect(
+                label: 'Método de pago',
+                value: filters.paymentMethod,
+                values: methods,
+                onChanged: (value) {
+                  if (value != null) controller.setPaymentMethod(value);
+                },
+              ),
+              FilledButton(
+                onPressed: () {
+                  _apply(context, ref);
+                },
+                child: const Text('Aplicar filtros'),
+              ),
+            ],
+          ),
+        ]),
       );
     }
     return Container(
@@ -404,6 +446,7 @@ class _ReportFilters extends ConsumerWidget {
         border: Border.all(color: AppTheme.line),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _appliedPeriod(context),
         Wrap(
           spacing: AppTheme.space3,
           runSpacing: AppTheme.space3,
@@ -434,12 +477,11 @@ class _ReportFilters extends ConsumerWidget {
                 child: AppFilterDropdown<String>(
                   value: filters.saleType,
                   label: 'Tipo de venta',
-                  items: const [
+                  items: [
                     'Todos los tipos',
                     'Cambaceo',
                     'Marketing',
-                    'Referidor',
-                    'Bróker',
+                    if (controller.demoMode) ...['Referidor', 'Bróker'],
                     'Sin tipo de venta registrado',
                   ]
                       .map((item) =>
@@ -456,12 +498,7 @@ class _ReportFilters extends ConsumerWidget {
                 child: AppFilterDropdown<String>(
                   value: filters.paymentMethod,
                   label: 'Método de pago',
-                  items: const [
-                    'Todos los métodos',
-                    'Transferencia',
-                    'Depósito',
-                    'Efectivo'
-                  ]
+                  items: methods
                       .map((item) =>
                           DropdownMenuItem(value: item, child: Text(item)))
                       .toList(),
@@ -493,12 +530,7 @@ class _ReportFilters extends ConsumerWidget {
             ),
             FilledButton.icon(
               onPressed: () {
-                controller.apply();
-                ref.read(appliedReportFiltersProvider.notifier).state =
-                    ref.read(reportesControllerProvider);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Filtros aplicados.')),
-                );
+                _apply(context, ref);
               },
               icon: const Icon(Icons.tune),
               label: const Text('Aplicar filtros'),
@@ -523,6 +555,31 @@ class _ReportFilters extends ConsumerWidget {
     );
   }
 
+  Widget _appliedPeriod(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: AppTheme.space3),
+        child: Text(
+          'Período consultado · ${MoneyFormatter.formatDate(filters.from)} – ${MoneyFormatter.formatDate(filters.to)}',
+          style: Theme.of(context)
+              .textTheme
+              .bodySmall
+              ?.copyWith(color: AppTheme.muted),
+        ),
+      );
+
+  void _apply(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(reportesControllerProvider.notifier);
+    if (!controller.apply()) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('La fecha Desde debe ser anterior o igual a Hasta.'),
+      ));
+      return;
+    }
+    ref.read(appliedReportFiltersProvider.notifier).state =
+        ref.read(reportesControllerProvider);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Filtros aplicados.')));
+  }
+
   Widget _dateFilter(
     BuildContext context, {
     required String label,
@@ -533,7 +590,7 @@ class _ReportFilters extends ConsumerWidget {
         width: 190,
         child: OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size(190, 54),
+            minimumSize: const Size(190, 48),
             alignment: Alignment.centerLeft,
           ),
           onPressed: () async {
@@ -636,6 +693,16 @@ Future<void> _showExportDialog(
   final values = selection.split('|');
   final selectedFormat = values.first;
   final selectedPeriod = values.length > 1 ? values[1] : 'Periodo actual';
+  final exportPeriod = report.serverCalculated
+      ? [
+          '${MoneyFormatter.formatDate(filters.from)} – ${MoneyFormatter.formatDate(filters.to)}',
+          filters.granularity,
+          filters.service,
+          filters.saleType,
+          filters.paymentMethod,
+          if (filters.compare) 'Comparación con el período anterior',
+        ].join(' · ')
+      : selectedPeriod;
   final rows = selectedPeriod == 'Todo el historial'
       ? report.rows
       : _filteredRows(report, filters);
@@ -644,7 +711,7 @@ Future<void> _showExportDialog(
       final bytes = await ReportExportService.pdf(
         report: report,
         rows: rows,
-        period: selectedPeriod,
+        period: exportPeriod,
       );
       await Printing.sharePdf(
         bytes: bytes,
@@ -654,7 +721,7 @@ Future<void> _showExportDialog(
       final bytes = ReportExportService.excel(
         report: report,
         rows: rows,
-        period: selectedPeriod,
+        period: exportPeriod,
       );
       // The platform implementation downloads on web and opens the save
       // dialog on desktop/mobile.
@@ -696,7 +763,8 @@ Widget _detailTable(
             label: '% del total',
             numeric: true,
             showOnMedium: false,
-            value: (row) => Text('${row.percentage ?? Decimal.zero}%')),
+            value: (row) =>
+                Text(row.percentage == null ? '—' : '${row.percentage}%')),
         AppDataColumn(
             label: 'Estado',
             showOnMedium: false,
@@ -705,11 +773,11 @@ Widget _detailTable(
     ReportType.comisionesTipoVenta => <AppDataColumn<ReportRowModel>>[
         AppDataColumn(label: 'Tipo de venta', value: (row) => Text(row.title)),
         AppDataColumn(
-            label: 'Ventas',
+            label: 'Pagos',
             numeric: true,
             value: (row) => Text('${row.count ?? 0}')),
         AppDataColumn(
-            label: '% promedio asesor',
+            label: '% aplicado promedio',
             numeric: true,
             showOnMedium: false,
             value: (row) =>
@@ -732,10 +800,11 @@ Widget _detailTable(
         AppDataColumn(
             label: 'Servicio', value: (row) => Text(row.service ?? '—')),
         AppDataColumn(
-            label: 'Porcentaje',
+            label: '% del total IMSS',
             numeric: true,
             showOnMedium: false,
-            value: (row) => Text('${row.percentage ?? Decimal.zero}%')),
+            value: (row) =>
+                Text(row.percentage == null ? '—' : '${row.percentage}%')),
         AppDataColumn(
             label: 'Importe',
             numeric: true,
@@ -758,7 +827,8 @@ Widget _detailTable(
             label: '% del total',
             numeric: true,
             showOnMedium: false,
-            value: (row) => Text('${row.percentage ?? Decimal.zero}%')),
+            value: (row) =>
+                Text(row.percentage == null ? '—' : '${row.percentage}%')),
       ],
     ReportType.ingresos => <AppDataColumn<ReportRowModel>>[
         AppDataColumn(label: 'Periodo', value: (row) => Text(row.title)),
@@ -769,7 +839,8 @@ Widget _detailTable(
         AppDataColumn(
             label: '% del total',
             numeric: true,
-            value: (row) => Text('${row.percentage ?? Decimal.zero}%')),
+            value: (row) =>
+                Text(row.percentage == null ? '—' : '${row.percentage}%')),
       ],
   };
   return _panel(
@@ -798,7 +869,7 @@ Widget _rowCard(BuildContext context, ReportType type, ReportRowModel row) =>
         Text(row.title, style: const TextStyle(fontWeight: FontWeight.w700)),
         if (row.subtitle != null) Text(row.subtitle!),
         if (row.service != null) Text(row.service!),
-        if (row.count != null) Text('${_countLabel(type)}: ${row.count}'),
+        if (row.count != null) Text('Pagos: ${row.count}'),
         const SizedBox(height: AppTheme.space2),
         Row(children: [
           Expanded(
@@ -806,7 +877,7 @@ Widget _rowCard(BuildContext context, ReportType type, ReportRowModel row) =>
                   style: const TextStyle(fontWeight: FontWeight.w700))),
           if (row.percentage != null) Text('${row.percentage}%'),
         ]),
-        if (row.average != null) Text('Promedio asesor: ${row.average}%'),
+        if (row.average != null) Text('Promedio aplicado: ${row.average}%'),
         if (row.status != null) ...[
           const SizedBox(height: AppTheme.space2),
           _statusBadge(row.status!),
@@ -814,181 +885,22 @@ Widget _rowCard(BuildContext context, ReportType type, ReportRowModel row) =>
       ]),
     );
 
-Widget _incomeChart(BuildContext context, ReportDataModel report, bool compare,
-    String granularity) {
-  final points = (report.serverCalculated
-      ? report.points
-      : _pointsForGranularity(report.points, granularity));
-  final maxAmount = points
-          .map((point) => point.amount.toDouble())
-          .fold<double>(0, (a, b) => a > b ? a : b) *
-      1.2;
-  return Semantics(
-    label:
-        'Ingresos  por periodo: ${points.map((point) => '${point.label}, ${MoneyFormatter.format(point.amount)}').join('; ')}',
-    child: SizedBox(
-      height: 240,
-      child: LineChart(
-        LineChartData(
-          minX: 0,
-          maxX: points.length < 2 ? 1 : (points.length - 1).toDouble(),
-          minY: 0,
-          maxY: maxAmount > 0 ? maxAmount : 1,
-          gridData: const FlGridData(show: true, drawVerticalLine: false),
-          borderData: FlBorderData(show: false),
-          titlesData: FlTitlesData(
-            leftTitles:
-                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            rightTitles:
-                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            topTitles:
-                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            bottomTitles: AxisTitles(
-              sideTitles: SideTitles(
-                showTitles: true,
-                reservedSize: 28,
-                interval: points.length > 5 ? 2 : 1,
-                getTitlesWidget: (value, meta) {
-                  final index = value.round();
-                  if (index < 0 || index >= points.length) {
-                    return const SizedBox.shrink();
-                  }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: AppTheme.space2),
-                    child: Text(points[index].label,
-                        style: Theme.of(context).textTheme.labelSmall),
-                  );
-                },
-              ),
-            ),
-          ),
-          lineBarsData: [
-            LineChartBarData(
-              spots: [
-                for (var i = 0; i < points.length; i++)
-                  FlSpot(i.toDouble(), points[i].amount.toDouble())
-              ],
-              isCurved: true,
-              color: AppTheme.primary,
-              barWidth: 3,
-              dotData: const FlDotData(show: true),
-              belowBarData: BarAreaData(
-                  show: true, color: AppTheme.secondary.withValues(alpha: .16)),
-            ),
-            if (!report.serverCalculated &&
-                compare &&
-                report.comparisonTotal != null)
-              LineChartBarData(
-                spots: [
-                  for (var i = 0; i < points.length; i++)
-                    FlSpot(
-                        i.toDouble(),
-                        (report.comparisonTotal!.toDouble() / points.length) *
-                            (0.86 + (i % 3) * .04))
-                ],
-                isCurved: true,
-                color: AppTheme.infoBase,
-                barWidth: 2,
-                dashArray: [5, 4],
-                dotData: const FlDotData(show: false),
-              ),
-          ],
-          lineTouchData: const LineTouchData(enabled: false),
-        ),
-      ),
-    ),
-  );
-}
+List<ReportPointModel> _chartPoints(
+        ReportDataModel report, ReportFiltersModel filters) =>
+    report.serverCalculated
+        ? report.points
+        : _pointsForGranularity(report.points, filters.granularity);
 
-Widget _serviceChart(BuildContext context, ReportDataModel report) {
-  const colors = [
-    AppTheme.primary,
-    AppTheme.secondary,
-    AppTheme.infoBase,
-    AppTheme.gold
-  ];
-  final sections = [
-    for (var i = 0; i < report.serviceBreakdown.length; i++)
-      PieChartSectionData(
-        value: report.serviceBreakdown[i].amount.toDouble(),
-        color: colors[i % colors.length],
-        radius: 42,
-        showTitle: false,
-      ),
-  ];
-  return Column(children: [
-    SizedBox(
-      height: 170,
-      child: PieChart(PieChartData(
-          sections: sections, centerSpaceRadius: 42, sectionsSpace: 2)),
-    ),
-    for (var i = 0; i < report.serviceBreakdown.length; i++)
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppTheme.space1),
-        child: Row(children: [
-          Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                  color: colors[i % colors.length],
-                  borderRadius: BorderRadius.circular(3))),
-          const SizedBox(width: AppTheme.space2),
-          Expanded(child: Text(report.serviceBreakdown[i].title)),
-          Text('${report.serviceBreakdown[i].percentage}%'),
-        ]),
-      ),
-  ]);
-}
-
-Widget _commissionStrip(BuildContext context, ReportDataModel report) => _panel(
+Widget _commissionStrip(BuildContext context, ReportDataModel report,
+        ReportFiltersModel filters) =>
+    _panel(
       context,
-      title: 'Distribución por destino',
-      subtitle:
-          '${report.rows.length} destinos · ${MoneyFormatter.format(report.total)}',
-      child: LayoutBuilder(builder: (context, constraints) {
-        final size = Responsive.of(context);
-        final columns = switch (size) {
-          WindowSizeClass.compacto => 2,
-          WindowSizeClass.medio => 3,
-          WindowSizeClass.expandido => 5,
-        };
-        final width =
-            (constraints.maxWidth - (columns - 1) * AppTheme.space2) / columns;
-        return Wrap(
-          spacing: AppTheme.space2,
-          runSpacing: AppTheme.space2,
-          children: [
-            for (final row in report.rows)
-              SizedBox(
-                width: width,
-                child: Container(
-                  padding: const EdgeInsets.all(AppTheme.space3),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceSecondary,
-                    borderRadius: BorderRadius.circular(AppTheme.radiusField),
-                  ),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(row.title,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelLarge
-                                ?.copyWith(color: AppTheme.muted)),
-                        const SizedBox(height: AppTheme.space2),
-                        Text(MoneyFormatter.format(row.amount),
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w700)),
-                        Text('${row.percentage}% del total',
-                            style: Theme.of(context).textTheme.bodySmall),
-                      ]),
-                ),
-              ),
-          ],
-        );
-      }),
+      title: 'Distribución de recursos por destino',
+      subtitle: 'Resumen global del período, agrupado por destino. '
+          '${MoneyFormatter.format(report.total)} MXN distribuidos en comisiones y recursos de pagos validados · '
+          '${MoneyFormatter.formatDate(filters.from)} – ${MoneyFormatter.formatDate(filters.to)}',
+      child: ReportDistributionChart(
+          rows: report.rows, filters: filters, expectedTotal: report.total),
     );
 
 Widget _reportLinks(BuildContext context, List<ReportDataModel> reports) =>
@@ -1051,10 +963,13 @@ Widget _imssNotice(BuildContext context) => const AppNotice(
     );
 
 Widget _panel(BuildContext context,
-        {required String title,
+        {Key? key,
+        bool expandContent = false,
+        required String title,
         required String subtitle,
         required Widget child}) =>
     Container(
+      key: key,
       padding: const EdgeInsets.all(AppTheme.space4),
       decoration: BoxDecoration(
         color: AppTheme.surface,
@@ -1075,7 +990,7 @@ Widget _panel(BuildContext context,
                 .bodyMedium
                 ?.copyWith(color: AppTheme.muted)),
         const SizedBox(height: AppTheme.space4),
-        child,
+        if (expandContent) Expanded(child: child) else child,
       ]),
     );
 
@@ -1083,7 +998,7 @@ AppBadge _statusBadge(String status) => AppBadge(
       label: status,
       tone: switch (status) {
         'Dispersada' => AppBadgeTone.success,
-        'Pendiente de dispersión' => AppBadgeTone.warning,
+        'pendiente' => AppBadgeTone.warning,
         'Referencial' => AppBadgeTone.info,
         _ => AppBadgeTone.neutral,
       },
@@ -1167,7 +1082,7 @@ String _totalLabel(ReportType type) => switch (type) {
       ReportType.comisionesDestino ||
       ReportType.comisionesTipoVenta =>
         'Comisiones',
-      ReportType.imss => 'Importe reportado al IMSS',
+      ReportType.imss => 'Dispersado con destino IMSS',
       ReportType.pagosMetodo => 'Pagos validados',
     };
 
@@ -1185,14 +1100,11 @@ String _tableSubtitle(ReportType type) => switch (type) {
       ReportType.comisionesDestino =>
         'El estado de dispersión se conserva por movimiento.',
       ReportType.comisionesTipoVenta =>
-        'Otros contratos se agrupan como sin tipo registrado.',
+        'M10, M40 y M40R aparecen como No aplica; APD sin tipo queda identificado.',
       ReportType.imss => 'Solo M10, M40 y M40 Retroactiva.',
       ReportType.pagosMetodo =>
         'Solo pagos validados; pagos programados no se incluyen.',
     };
-
-String _countLabel(ReportType type) =>
-    type == ReportType.comisionesTipoVenta ? 'Ventas' : 'Pagos';
 
 List<ReportPointModel> _pointsForGranularity(
   List<ReportPointModel> weeklyPoints,

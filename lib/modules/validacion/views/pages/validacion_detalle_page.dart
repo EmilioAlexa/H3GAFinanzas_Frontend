@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
+import '../../../../core/demo/demo_evidence_assets.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/platform/file_platform_factory.dart';
 import '../../../../core/responsive/responsive.dart';
@@ -19,6 +21,7 @@ import '../../../../core/widgets/app_page_header.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../../pagos/models/pago_review_policy.dart';
+import '../../../pagos/models/payment_api_error.dart';
 import '../../../pagos/pagos.dart';
 
 class ValidacionDetallePage extends ConsumerStatefulWidget {
@@ -73,13 +76,15 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   Widget _body(BuildContext context, WidgetRef ref, AuthSessionModel session,
       PagoModel payment) {
     final initial = _isInitial(payment.estado);
-    final awaitingAdmin = payment.estado == 'Pendiente de autorización';
+    final awaitingAdmin = awaitsPaymentAuthorization(payment.estado);
     final canFinancialReview =
         session.role == UserRole.administradorFinanciero && initial;
     final canAdminReview =
         session.role == UserRole.administrador && (initial || awaitingAdmin);
     final canReview = canFinancialReview || canAdminReview;
-    final selectedEvidence = _selectedEvidence(payment.evidencias);
+    final availableEvidence =
+        payment.evidencias.where((file) => file.deletion == null).toList();
+    final selectedEvidence = _selectedEvidence(availableEvidence);
     final expanded = Responsive.of(context) == WindowSizeClass.expandido;
 
     final informationColumn = Column(
@@ -115,11 +120,9 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
           ),
           AppPageHeader(
             eyebrow: 'Pago ${payment.folio}',
-            title: payment.numeroPago == null || payment.cantidadPagos == null
+            title: payment.numeroPago == null
                 ? payment.clienteNombre
-                : payment.cantidadPagos == 1
-                    ? 'Pago único · ${payment.numeroPago} de ${payment.cantidadPagos}'
-                    : 'Mensualidad ${payment.numeroPago} de ${payment.cantidadPagos}',
+                : payment.scheduleLabel,
             description:
                 '${payment.clienteNombre} · ${payment.contratoFolio} · ${payment.fechaPago == null ? 'Sin fecha histórica' : MoneyFormatter.formatDate(payment.fechaPago!)}',
             actions: const [],
@@ -132,14 +135,14 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
               children: [
                 Expanded(
                   flex: 6,
-                  child: _evidencePreview(payment.evidencias, selectedEvidence),
+                  child: _evidencePreview(availableEvidence, selectedEvidence),
                 ),
                 const SizedBox(width: AppTheme.space4),
                 Expanded(flex: 4, child: informationColumn),
               ],
             )
           else ...[
-            _evidencePreview(payment.evidencias, selectedEvidence),
+            _evidencePreview(availableEvidence, selectedEvidence),
             const SizedBox(height: AppTheme.space4),
             informationColumn,
           ],
@@ -182,7 +185,9 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   ) {
     final download = evidence != null && !evidence.demoOnly
         ? ref.watch(evidenceBytesProvider(evidence.id))
-        : null;
+        : evidence?.previewAsset != null && evidence?.previewBytes == null
+            ? ref.watch(demoEvidenceAssetProvider(evidence!.previewAsset!))
+            : null;
     final bytes = download?.valueOrNull ?? evidence?.previewBytes;
     final isImage = evidence?.mimeType.startsWith('image/') ?? false;
     return Container(
@@ -260,8 +265,18 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
                           message: ApiErrorModel.fromObject(download!.error!)
                               .message,
                           action: TextButton(
-                              onPressed: () => ref.invalidate(
-                                  evidenceBytesProvider(evidence!.id)),
+                              onPressed: () {
+                                if (evidence!.demoOnly &&
+                                    evidence.previewAsset != null) {
+                                  ref.invalidate(
+                                    demoEvidenceAssetProvider(
+                                        evidence.previewAsset!),
+                                  );
+                                } else {
+                                  ref.invalidate(
+                                      evidenceBytesProvider(evidence.id));
+                                }
+                              },
                               child: const Text('Reintentar')))
                       : bytes != null && isImage
                           ? Center(
@@ -283,7 +298,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
             Padding(
               padding: const EdgeInsets.all(AppTheme.space3),
               child: Text(
-                '${evidence.mimeType} · ${_size(evidence.sizeBytes)} · ${evidence.vigente ? 'Vigente' : 'Sustituida (histórica)'}',
+                '${evidence.mimeType} · ${_size(evidence.sizeBytes)} · ${evidence.vigente ? 'Vigente' : evidence.retiredReason == null ? 'Sustituida (histórica)' : 'Retirada (histórica)'}',
                 style: const TextStyle(color: AppTheme.muted, fontSize: 12),
               ),
             ),
@@ -352,7 +367,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
         _field('Cliente', payment.clienteNombre),
         _field('Contrato', payment.contratoFolio),
         _field('Servicio', payment.servicioNombre),
-        _field('Número de pago', _paymentNumber(payment)),
+        _field('Número de pago', payment.scheduleLabel),
         _field('Monto', '${MoneyFormatter.format(payment.monto)} MXN'),
         _field('Método', payment.formaPago),
         _field(
@@ -405,8 +420,10 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
 
   Widget _progressRow(String label, int index, int activeIndex,
       {required bool isLast, required List<String> history}) {
-    final completed =
-        index != activeIndex && history.any((entry) => entry.contains(label));
+    final completed = index != activeIndex &&
+        history.any((entry) =>
+            entry.contains(label) ||
+            (index == 1 && entry.contains('por autorizar')));
     final current = activeIndex == index;
     final color =
         completed || current ? AppTheme.secondaryDark : AppTheme.lineStrong;
@@ -482,9 +499,8 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
         ),
         const SizedBox(height: AppTheme.space2),
       ],
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
+      LayoutBuilder(builder: (context, constraints) {
+        final approve = FilledButton.icon(
           onPressed: canApprove && !_reviewing
               ? () => _confirmAction(
                     context,
@@ -500,13 +516,9 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
             minimumSize: const Size(48, 48),
           ),
           icon: const Icon(Icons.check_circle_outline),
-          label: Text(positiveLabel),
-        ),
-      ),
-      const SizedBox(height: AppTheme.space2),
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
+          label: Text(positiveLabel, textAlign: TextAlign.center),
+        );
+        final reject = FilledButton.icon(
           onPressed: _reviewing
               ? null
               : () =>
@@ -517,16 +529,37 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
             minimumSize: const Size(48, 48),
           ),
           icon: const Icon(Icons.cancel_outlined),
-          label: const Text('Rechazar pago'),
-        ),
-      ),
+          label: const Text('Rechazar pago', textAlign: TextAlign.center),
+        );
+        if (constraints.maxWidth < 340) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              approve,
+              const SizedBox(height: AppTheme.space2),
+              reject
+            ],
+          );
+        }
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Row(children: [
+              Expanded(child: approve),
+              const SizedBox(width: AppTheme.space2),
+              Expanded(child: reject),
+            ]),
+          ),
+        );
+      }),
     ]);
   }
 
   Future<void> _confirmAction(BuildContext context, WidgetRef ref,
       AuthSessionModel session, PagoModel payment, String action) async {
     if (_reviewing) return;
-    final commentController = TextEditingController();
+    var comment = '';
     final rejecting = action == 'rechazar';
     final sending = action == 'enviar_a_autorizacion';
     final title = rejecting
@@ -546,12 +579,12 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
               rejecting
                   ? 'La decisión quedará registrada en el historial del pago.'
                   : sending
-                      ? 'El pago pasará a Pendiente de autorización.'
+                      ? 'El pago pasará a por autorizar.'
                       : 'El pago quedará como Validado.',
             ),
             const SizedBox(height: AppTheme.space3),
             TextField(
-              controller: commentController,
+              onChanged: (value) => comment = value,
               maxLength: 1000,
               maxLines: 3,
               decoration: const InputDecoration(
@@ -577,14 +610,10 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
         ],
       ),
     );
-    if (confirmed != true || !context.mounted) {
-      commentController.dispose();
-      return;
-    }
-    if (rejecting && commentController.text.trim().isEmpty) {
+    if (confirmed != true || !context.mounted || _reviewing) return;
+    if (rejecting && comment.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Indica el motivo de rechazo.')));
-      commentController.dispose();
       return;
     }
     setState(() => _reviewing = true);
@@ -595,10 +624,10 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
         controller.changeReviewStateDemo(
             paymentId: payment.id,
             action: action,
-            comment: commentController.text,
+            comment: comment,
             actor: session.name);
       } else {
-        await controller.reviewApi(payment, action, commentController.text);
+        await controller.reviewApi(payment, action, comment);
       }
       if (mounted) ref.invalidate(pagoDetailProvider(payment.id));
       if (context.mounted) {
@@ -608,16 +637,18 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
       }
     } catch (error) {
       if (context.mounted) {
+        if (error is DioException && error.response?.statusCode == 409) {
+          ref.invalidate(pagoDetailProvider(payment.id));
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
               content: Text(error is StateError
                   ? error.message.toString()
-                  : ApiErrorModel.fromObject(error).message)),
+                  : paymentApiMessage(error))),
         );
       }
     } finally {
       if (mounted) setState(() => _reviewing = false);
-      commentController.dispose();
     }
   }
 
@@ -631,7 +662,7 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
 
   int _stateIndex(String status) => switch (status) {
         'Por revisar' || 'Pendiente de revisión financiera' => 0,
-        'Pendiente de autorización' => 1,
+        'por autorizar' || 'Pendiente de autorización' => 1,
         'Validado' => 2,
         _ => -1,
       };
@@ -639,8 +670,11 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
   bool _isInitial(String status) =>
       status == 'Por revisar' || status == 'Pendiente de revisión financiera';
 
-  String _displayState(String status) =>
-      status == 'Por revisar' ? 'Pendiente de revisión financiera' : status;
+  String _displayState(String status) => switch (status) {
+        'Por revisar' => 'Pendiente de revisión financiera',
+        'por autorizar' => 'Pendiente de autorización',
+        _ => status,
+      };
 
   Widget _section(BuildContext context, String title, List<Widget> children) =>
       Container(
@@ -672,15 +706,6 @@ class _ValidacionDetallePageState extends ConsumerState<ValidacionDetallePage> {
           ],
         ),
       );
-
-  String _paymentNumber(PagoModel payment) {
-    final number = payment.numeroPago;
-    final total = payment.cantidadPagos;
-    if (number == null || total == null) return 'Sin número en la respuesta';
-    return total == 1
-        ? 'Pago único · $number de $total'
-        : 'Mensualidad $number de $total';
-  }
 
   AppBadgeTone _stateTone(String status) => switch (status) {
         'Validado' => AppBadgeTone.success,

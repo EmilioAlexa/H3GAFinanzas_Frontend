@@ -1,17 +1,21 @@
+import 'dart:math';
+
 import 'package:decimal/decimal.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/config/env.dart';
 import '../../../../app/theme/app_theme.dart';
-import '../../../../core/network/api_error_model.dart';
-import '../../../../core/platform/file_platform_factory.dart';
 import '../../../../core/platform/selected_file.dart';
 import '../../../../core/utils/money_formatter.dart';
+import '../../../../core/utils/scheduled_payment_label.dart';
 import '../../../../core/widgets/app_back_button.dart';
 import '../../../../core/widgets/app_page_header.dart';
+import '../../../../core/widgets/app_searchable_select.dart';
 import '../../../../core/widgets/app_state_panel.dart';
+import '../../../../core/widgets/record_retirement_dialog.dart';
 import '../../../auth/auth.dart';
 import '../../../contratos/fixtures/contratos_demo_fixtures.dart';
 import '../../../contratos/models/contrato_model.dart';
@@ -21,7 +25,9 @@ import '../../controllers/pagos_controller.dart';
 import '../../models/evidencia_pago_model.dart';
 import '../../models/pago_model.dart';
 import '../../models/pago_programado_model.dart';
+import '../../models/payment_api_error.dart';
 import '../../models/payment_evidence_validation.dart';
+import '../widgets/payment_evidence_widgets.dart';
 
 const maxEvidenceBytes = 10 * 1024 * 1024;
 
@@ -41,19 +47,29 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
   final _amount = TextEditingController();
   final _reference = TextEditingController();
   final _observations = TextEditingController();
-  final _receipt = TextEditingController();
+  String? _suggestedAmount;
+  String? _historicalReceipt;
   final _reason = TextEditingController();
   List<PagoOption> _methods = [];
   List<PaymentReceiver> _receivers = [];
   String? _optionsMessage;
   String? _receiverMessage;
   String? _savedId;
+  Map<String, dynamic>? _pendingCreate;
+  bool _creationUnconfirmed = false;
   final List<SelectedFile> _files = [];
   final List<EvidenciaPagoModel> _existingEvidence = [];
+  final _stagedEvidence = <String, EvidenciaPagoModel>{};
+  bool _coordinatedCorrection = false;
 
   String? _clientId;
   String? _contractId;
   String? _scheduleId;
+  PagoProgramadoModel? _currentSchedule;
+  bool _readingSchedule = false;
+  String? _scheduleReadError;
+  int _scheduleVersion = 0;
+  int _amountEdits = 0;
   String? _receivedById;
   String? _fileError;
   int? _methodId = AppEnv.demoMode ? 1 : null;
@@ -73,7 +89,6 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
     _amount.dispose();
     _reference.dispose();
     _observations.dispose();
-    _receipt.dispose();
     _reason.dispose();
     super.dispose();
   }
@@ -100,7 +115,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
     _amount.addListener(_refreshSummary);
     _reference.text = payment.referencia;
     _observations.text = payment.observaciones;
-    _receipt.text = payment.folioRecibo ?? '';
+    _historicalReceipt = payment.folioRecibo;
     _existingEvidence
       ..clear()
       ..addAll(payment.evidencias);
@@ -128,19 +143,24 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
     _optionsMessage = optionsState?.isLoading == true
         ? 'Cargando contratos y métodos…'
         : optionsState?.hasError == true
-            ? ApiErrorModel.fromObject(optionsState!.error!).message
+            ? paymentApiMessage(optionsState!.error!)
             : !AppEnv.demoMode && _methods.isEmpty
                 ? (options?.methodError != null
-                    ? ApiErrorModel.fromObject(options!.methodError!).message
+                    ? paymentApiMessage(options!.methodError!)
                     : 'No hay métodos de pago activos.')
                 : null;
-    final contracts = AppEnv.demoMode
+    final availableContracts = AppEnv.demoMode
         ? ContratosDemoFixtures.contracts
             .where((item) =>
                 session.role != UserRole.asesor ||
                 item.assignedToCurrentAdvisor)
             .toList()
         : options?.contracts ?? <ContratoModel>[];
+    final contracts = widget.paymentId != null
+        ? availableContracts
+        : availableContracts
+            .where((contract) => !contract.clientePausado)
+            .toList();
     final detailState = widget.paymentId == null || AppEnv.demoMode
         ? null
         : ref.watch(pagoDetailProvider(widget.paymentId!));
@@ -148,17 +168,17 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
         paymentState.valueOrNull?.payments
             .where((payment) => payment.id == widget.paymentId)
             .firstOrNull;
-    if (detailState?.hasError == true) {
+    if (_savedId == null && detailState?.hasError == true) {
       return AppStatePanel(
           icon: Icons.cloud_off_outlined,
           title: 'No se pudo cargar el pago',
-          message: ApiErrorModel.fromObject(detailState!.error!).message,
+          message: paymentApiMessage(detailState!.error!),
           action: TextButton(
               onPressed: () =>
                   ref.invalidate(pagoDetailProvider(widget.paymentId!)),
               child: const Text('Reintentar')));
     }
-    if (widget.paymentId != null) {
+    if (widget.paymentId != null && _savedId == null) {
       if (paymentState.isLoading || detailState?.isLoading == true) {
         return const Center(child: CircularProgressIndicator());
       }
@@ -166,14 +186,21 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
           editingPayment == null ||
           editingPayment.estado != 'Rechazado' ||
           (!AppEnv.demoMode && editingPayment.registradoPor != session.id)) {
-        return const AppStatePanel(
+        return AppStatePanel(
           icon: Icons.lock_outline,
           title: 'Pago no editable',
           message: 'Solo puedes editar pagos rechazados que te pertenecen.',
+          action: editingPayment == null
+              ? null
+              : TextButton(
+                  onPressed: () => context.go('/pagos/${editingPayment.id}'),
+                  child: const Text('Ver pago'),
+                ),
         );
       }
       if (!_editInitialized) {
         _initializeRejectedPayment(editingPayment);
+        _coordinatedCorrection = editingPayment.coordinatedCorrection;
       }
     }
     final clients = <String, String>{
@@ -196,7 +223,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
           children: [
             AppBackButton(
               label: 'Pagos',
-              onPressed: () => context.go('/pagos'),
+              onPressed: () => _leave(context),
             ),
             AppPageHeader(
               eyebrow: widget.paymentId == null
@@ -215,13 +242,30 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     AbsorbPointer(
-                        absorbing: widget.paymentId != null && !AppEnv.demoMode,
+                      absorbing: _detailsLocked ||
+                          widget.paymentId != null && !AppEnv.demoMode,
+                      child: ExcludeFocus(
+                        excluding: _detailsLocked,
                         child: _relationSection(
-                            clients, matchingContracts, matchingSchedules)),
+                          clients,
+                          matchingContracts,
+                          matchingSchedules,
+                          optionsState: optionsState,
+                          role: session.role,
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: AppTheme.space4),
-                    _paymentSection(matchingSchedules),
+                    AbsorbPointer(
+                      absorbing: _detailsLocked,
+                      child: ExcludeFocus(
+                        excluding: _detailsLocked,
+                        child: _paymentSection(matchingSchedules),
+                      ),
+                    ),
                     const SizedBox(height: AppTheme.space4),
-                    _evidenceSection(),
+                    _evidenceSection(
+                        editingPayment?.evidencias ?? _existingEvidence),
                   ],
                 );
                 final summary = _summaryCard(
@@ -230,6 +274,13 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                   matchingSchedules,
                   session.role,
                   contracts,
+                  optionsState?.hasError == true ||
+                      options?.methodError != null ||
+                      (session.role == UserRole.administrador &&
+                          _isCash &&
+                          _receiverMessage != null),
+                  paymentState.hasError ||
+                      paymentState.valueOrNull?.scheduledError != null,
                 );
                 if (!wide) {
                   return Column(
@@ -260,8 +311,10 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
   Widget _relationSection(
     Map<String, String> clients,
     List<ContratoModel> matchingContracts,
-    List<PagoProgramadoModel> matchingSchedules,
-  ) =>
+    List<PagoProgramadoModel> matchingSchedules, {
+    required AsyncValue<PagoOptions>? optionsState,
+    required UserRole role,
+  }) =>
       _sectionCard(
         number: '1',
         title: 'Relación del pago',
@@ -271,24 +324,41 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             _fieldGrid(
               columns: 2,
               children: [
-                _dropdown<String>(
-                  label: 'Cliente',
-                  value: clients.containsKey(_clientId) ? _clientId : null,
-                  items: clients.entries
-                      .map((entry) => DropdownMenuItem(
-                            value: entry.key,
-                            child: Text(entry.value,
-                                overflow: TextOverflow.ellipsis),
-                          ))
-                      .toList(),
-                  onChanged: (value) => setState(() {
-                    _clientId = value;
-                    _contractId = null;
-                    _scheduleId = null;
-                  }),
-                  validator: (value) =>
-                      value == null ? 'Selecciona un cliente.' : null,
-                ),
+                if (widget.paymentId == null)
+                  AppSearchableSelect(
+                    decoration: const InputDecoration(labelText: 'Cliente'),
+                    value: _clientId,
+                    options: [
+                      for (final entry in clients.entries)
+                        (id: entry.key, label: entry.value),
+                    ],
+                    loading: optionsState?.isLoading == true,
+                    errorMessage: optionsState?.hasError == true
+                        ? paymentApiMessage(optionsState!.error!)
+                        : null,
+                    onRetry: optionsState == null
+                        ? null
+                        : () => ref.invalidate(pagoOptionsProvider(role)),
+                    onChanged: _detailsLocked ? null : _selectClient,
+                    validator: (value) =>
+                        value == null ? 'Selecciona un cliente.' : null,
+                  )
+                else
+                  _dropdown<String>(
+                    label: 'Cliente',
+                    value: _clientId,
+                    items: [
+                      for (final entry in clients.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value,
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: _selectClient,
+                    validator: (value) =>
+                        value == null ? 'Selecciona un cliente.' : null,
+                  ),
                 _dropdown<String>(
                   label: 'Contrato',
                   value: matchingContracts.any((item) => item.id == _contractId)
@@ -307,7 +377,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                       ? null
                       : (value) => setState(() {
                             _contractId = value;
-                            _scheduleId = null;
+                            _resetSchedule();
                           }),
                   validator: (value) =>
                       value == null ? 'Selecciona un contrato.' : null,
@@ -330,18 +400,19 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                     ...matchingSchedules.map((schedule) => DropdownMenuItem(
                           value: schedule.id,
                           child: Text(
-                            'Mensualidad ${schedule.numeroPago} · ${_scheduleDate(schedule)}',
+                            '${_scheduleLabel(schedule, _findContract(matchingContracts))} · ${_scheduleDate(schedule)}',
                             overflow: TextOverflow.ellipsis,
                           ),
                         )),
                   ],
-                  onChanged: (value) => setState(() => _scheduleId = value),
+                  onChanged: (value) =>
+                      _selectSchedule(value, matchingSchedules),
                 ),
               ],
             ),
             if (_findSchedule(matchingSchedules) case final schedule?) ...[
               const SizedBox(height: AppTheme.space3),
-              _selectedSchedule(schedule),
+              _selectedSchedule(schedule, _findContract(matchingContracts)),
             ],
           ],
         ),
@@ -361,6 +432,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             children: [
               TextFormField(
                 controller: _amount,
+                onChanged: (_) => _amountEdits++,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(
@@ -444,14 +516,6 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
       child: _fieldGrid(
         columns: 3,
         children: [
-          TextFormField(
-            controller: _receipt,
-            maxLength: 100,
-            decoration: const InputDecoration(labelText: 'Folio de recibo *'),
-            validator: (value) => _isCash && (value?.trim().isEmpty ?? true)
-                ? 'Ingresa el folio del recibo.'
-                : null,
-          ),
           _dropdown<String>(
             label: 'Recibido por *',
             value: receivers.any((e) => e.id == _receivedById)
@@ -473,15 +537,27 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
     );
   }
 
-  Widget _evidenceSection() => _sectionCard(
+  Widget _evidenceSection(List<EvidenciaPagoModel> previous) => _sectionCard(
         number: '3',
         title: 'Evidencia',
         description: 'Adjunta uno o varios documentos de respaldo.',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.paymentId != null) ...[
+              if (!AppEnv.demoMode && _savedId == null)
+                Text(_coordinatedCorrection
+                    ? 'Las evidencias vigentes y compatibles se conservan al reenviar. Adjunta un comprobante si hace falta.'
+                    : 'Al reenviar, las evidencias anteriores pasarán al historial. Adjunta el comprobante del pago corregido.'),
+              for (final file in {
+                ..._stagedEvidence,
+                for (final evidence in previous) evidence.id: evidence,
+              }.values)
+                _persistedEvidence(file),
+              const SizedBox(height: AppTheme.space3),
+            ],
             InkWell(
-              onTap: _pickFile,
+              onTap: _saving ? null : _pickFile,
               borderRadius: BorderRadius.circular(AppTheme.radiusField),
               child: Container(
                 constraints: const BoxConstraints(minHeight: 165),
@@ -507,7 +583,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                         style: TextStyle(color: AppTheme.muted, fontSize: 11)),
                     const SizedBox(height: AppTheme.space3),
                     OutlinedButton(
-                      onPressed: _pickFile,
+                      onPressed: _saving ? null : _pickFile,
                       child: const Text('Seleccionar archivos'),
                     ),
                   ],
@@ -531,12 +607,61 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                 trailing: IconButton(
                   tooltip: 'Quitar archivo',
                   icon: const Icon(Icons.close),
-                  onPressed: () => setState(() => _files.remove(file)),
+                  onPressed: _saving
+                      ? null
+                      : () => setState(() => _files.remove(file)),
                 ),
               ),
           ],
         ),
       );
+
+  Widget _persistedEvidence(EvidenciaPagoModel file) {
+    final canOpen = file.deletion == null;
+    final status = switch (file.deletion) {
+      'pendiente' => 'Borrado pendiente',
+      'eliminada' => 'Eliminada definitivamente',
+      _ => file.vigente ? 'Vigente' : 'Histórica',
+    };
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.description_outlined),
+        title: Text(file.name),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text([
+              file.mimeType,
+              if (file.sizeBytes case final bytes?)
+                '${(bytes / 1024).ceil()} KB',
+              status,
+            ].join(' · ')),
+            if (file.retiredReason case final reason?) Text(reason),
+            Wrap(children: [
+              if (canOpen)
+                TextButton(
+                    onPressed: () => showPaymentEvidence(context, file),
+                    child: const Text('Ver')),
+              if (canOpen && !file.demoOnly)
+                TextButton(
+                    onPressed: () =>
+                        downloadPaymentEvidence(context, ref, file),
+                    child: const Text('Descargar')),
+              if (_savedId == null && (file.canRetire || file.canRetryDeletion))
+                TextButton(
+                  onPressed: _saving ? null : () => _deleteEvidence(file),
+                  child: Text(file.canRetryDeletion
+                      ? 'Reintentar borrado'
+                      : 'Eliminar evidencia'),
+                ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _summaryCard(
     BuildContext context,
@@ -544,6 +669,8 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
     List<PagoProgramadoModel> schedules,
     UserRole role,
     List<ContratoModel> contracts,
+    bool retryOptions,
+    bool retrySchedules,
   ) {
     final amount = _parsedAmount();
     final schedule = _findSchedule(schedules);
@@ -567,7 +694,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             'Pago',
             schedule == null
                 ? 'Sin pago programado'
-                : '${schedule.numeroPago} de ${contract?.cantidadPagos ?? schedule.numeroPago}',
+                : _scheduleLabel(schedule, contract),
           ),
           _summaryLine(
               'Monto', amount == null ? '—' : MoneyFormatter.format(amount)),
@@ -602,23 +729,34 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             if (contracts.isEmpty)
               const Text('Sin contratos disponibles para registrar pagos.'),
             if (_receiverMessage != null && _isCash) Text(_receiverMessage!),
-            if (ref
-                    .watch(pagosControllerProvider(role))
-                    .valueOrNull
-                    ?.scheduledError !=
-                null)
+            if (retrySchedules)
               const Text(
                   'No se pudieron consultar las obligaciones. Reintenta antes de asociar el pago a un cobro.'),
-            TextButton(
-                onPressed: () {
-                  ref.invalidate(pagoOptionsProvider(role));
-                  ref.read(pagosControllerProvider(role).notifier).load();
-                },
-                child: const Text('Actualizar opciones')),
+            if (retryOptions || retrySchedules)
+              TextButton(
+                  onPressed: _saving
+                      ? null
+                      : () {
+                          if (retryOptions) {
+                            ref.invalidate(pagoOptionsProvider(role));
+                          }
+                          if (retrySchedules) {
+                            ref
+                                .read(pagosControllerProvider(role).notifier)
+                                .load();
+                          }
+                        },
+                  child: const Text('Reintentar carga')),
           ],
+          if (_savedId != null)
+            const Text('El pago se guardó. Completa la evidencia pendiente.')
+          else if (_creationUnconfirmed)
+            const Text(
+                'El servidor aún no confirmó el pago. Reintenta la misma solicitud o consulta el pago.'),
           FilledButton(
             onPressed: _saving ||
-                    (!AppEnv.demoMode &&
+                    (!_detailsLocked &&
+                        !AppEnv.demoMode &&
                         (_optionsMessage != null || contracts.isEmpty))
                 ? null
                 : () => _save(role, contracts),
@@ -628,11 +766,19 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                     width: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Registrar y enviar a revisión'),
+                : Text(_savedId != null
+                    ? (_files.isEmpty ? 'Ver pago' : 'Reintentar evidencia')
+                    : _creationUnconfirmed
+                        ? 'Verificar y reintentar registro'
+                        : widget.paymentId == null
+                            ? 'Registrar y enviar a revisión'
+                            : 'Guardar y reenviar a revisión'),
           ),
           TextButton(
-            onPressed: () => context.go('/pagos'),
-            child: const Text('Cancelar'),
+            onPressed: _saving ? null : () => _leave(context),
+            child: Text(_savedId != null || _creationUnconfirmed
+                ? 'Consultar pago'
+                : 'Cancelar'),
           ),
         ],
       ),
@@ -766,7 +912,18 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
         child: Text(value, overflow: TextOverflow.ellipsis),
       );
 
-  Widget _selectedSchedule(PagoProgramadoModel schedule) => Container(
+  String _scheduleLabel(
+          PagoProgramadoModel schedule, ContratoModel? contract) =>
+      scheduledPaymentLabel(
+        number: schedule.numeroPago,
+        total: contract?.cantidadPagos,
+        service: contract?.servicioNombre ?? schedule.servicioNombre,
+        collectionType: schedule.tipoCobroNombre,
+      );
+
+  Widget _selectedSchedule(
+          PagoProgramadoModel schedule, ContratoModel? contract) =>
+      Container(
         padding: const EdgeInsets.all(AppTheme.space3),
         decoration: BoxDecoration(
           color: AppTheme.infoBackground,
@@ -785,11 +942,37 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
                   const Text('Pago seleccionado',
                       style: TextStyle(color: AppTheme.muted, fontSize: 11)),
                   const SizedBox(height: AppTheme.space1),
-                  Text('Mensualidad ${schedule.numeroPago} de pago',
+                  Text(_scheduleLabel(schedule, contract),
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   Text('Vencimiento: ${_scheduleDate(schedule)}',
                       style:
                           const TextStyle(color: AppTheme.muted, fontSize: 11)),
+                  Text('Estado: ${schedule.estado}'),
+                  const SizedBox(height: AppTheme.space2),
+                  _summaryLine('Importe esperado',
+                      _scheduleMoney(schedule.montoEsperado)),
+                  _summaryLine('Abonos validados',
+                      _scheduleMoney(schedule.montoAbonadoValidado)),
+                  _summaryLine('Saldo pendiente',
+                      _scheduleMoney(schedule.saldoPendienteConfirmado)),
+                  if (_readingSchedule) const Text('Actualizando saldo…'),
+                  if (_scheduleReadError case final error?) ...[
+                    Text('No se pudo actualizar el saldo. $error'),
+                    TextButton(
+                      onPressed: _detailsLocked
+                          ? null
+                          : () => _refreshSchedule(schedule.id),
+                      child: const Text('Reintentar saldo'),
+                    ),
+                  ],
+                  if (schedule.saldoPendienteConfirmado == null)
+                    Text(_unavailableBalance(schedule)),
+                  if (schedule.saldoPendienteConfirmado case final balance?)
+                    if (widget.paymentId == null &&
+                        (_parsedAmount() ?? Decimal.zero) > balance)
+                      const Text(
+                          'El monto supera el saldo consultado. Se comprobará al validar el pago.',
+                          style: TextStyle(color: AppTheme.danger)),
                 ],
               ),
             ),
@@ -816,6 +999,98 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
         ),
       );
 
+  String _scheduleMoney(Decimal? amount) =>
+      amount == null ? 'No disponible' : MoneyFormatter.format(amount);
+
+  String _unavailableBalance(PagoProgramadoModel schedule) =>
+      switch (schedule.motivoSaldoNoDisponible) {
+        'IMPORTE_NO_DEFINIDO' =>
+          'La obligación aún no tiene un importe esperado.',
+        'IMPORTE_INVALIDO' => 'El importe esperado requiere revisión.',
+        'SOBREPAGO' => 'Los abonos validados superan el importe esperado.',
+        'CANCELADO' => 'La obligación está cancelada.',
+        _ => 'El servidor no pudo confirmar el saldo de esta obligación.',
+      };
+
+  void _clearSuggestedAmount() {
+    if (_suggestedAmount != null && _amount.text == _suggestedAmount) {
+      _amount.clear();
+    }
+    _suggestedAmount = null;
+  }
+
+  void _resetSchedule() {
+    _scheduleVersion++;
+    _scheduleId = null;
+    _currentSchedule = null;
+    _readingSchedule = false;
+    _scheduleReadError = null;
+    _clearSuggestedAmount();
+  }
+
+  void _suggestBalance(Decimal? balance) {
+    if (balance != null && balance > Decimal.zero) {
+      _suggestedAmount = balance.toString();
+      _amount.text = _suggestedAmount!;
+    } else {
+      _clearSuggestedAmount();
+    }
+  }
+
+  void _selectSchedule(String? id, List<PagoProgramadoModel> schedules) {
+    if (_scheduleId == id) return;
+    final selected =
+        schedules.where((schedule) => schedule.id == id).firstOrNull;
+    setState(() {
+      _resetSchedule();
+      _scheduleId = id;
+      _suggestBalance(selected?.saldoPendienteConfirmado);
+    });
+    if (!AppEnv.demoMode && id != null) _refreshSchedule(id);
+  }
+
+  Future<void> _refreshSchedule(String id) async {
+    final version = ++_scheduleVersion;
+    final edits = _amountEdits;
+    final wasSuggested =
+        _amount.text.isEmpty || _amount.text == _suggestedAmount;
+    setState(() {
+      _readingSchedule = true;
+      _scheduleReadError = null;
+    });
+    try {
+      final schedule = await ref.read(pagosRepositoryProvider).schedule(id);
+      if (!mounted || version != _scheduleVersion) return;
+      if (schedule.id != id || schedule.contratoId != _contractId) {
+        throw const FormatException(
+            'La obligación devuelta no corresponde al contrato.');
+      }
+      setState(() {
+        _currentSchedule = schedule;
+        if (wasSuggested && edits == _amountEdits && !_detailsLocked) {
+          _suggestBalance(schedule.saldoPendienteConfirmado);
+        }
+      });
+    } catch (error) {
+      if (mounted && version == _scheduleVersion) {
+        setState(() => _scheduleReadError = paymentApiMessage(error));
+      }
+    } finally {
+      if (mounted && version == _scheduleVersion) {
+        setState(() => _readingSchedule = false);
+      }
+    }
+  }
+
+  void _selectClient(String? id) {
+    if (id == _clientId) return;
+    setState(() {
+      _clientId = id;
+      _contractId = null;
+      _resetSchedule();
+    });
+  }
+
   ContratoModel? _findContract(List<ContratoModel> contracts) {
     for (final contract in contracts) {
       if (contract.id == _contractId) return contract;
@@ -824,6 +1099,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
   }
 
   PagoProgramadoModel? _findSchedule(List<PagoProgramadoModel> schedules) {
+    if (_currentSchedule case final current?) return current;
     for (final schedule in schedules) {
       if (schedule.id == _scheduleId) return schedule;
     }
@@ -834,6 +1110,12 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
           List<PagoProgramadoModel> schedules) =>
       schedules
           .where((schedule) => schedule.contratoId == _contractId)
+          .where((schedule) =>
+              AppEnv.demoMode ||
+              widget.paymentId != null ||
+              (schedule.estado != 'Cancelado' &&
+                  schedule.estado != 'Cubierto' &&
+                  schedule.saldoPendienteConfirmado != Decimal.zero))
           .toList();
 
   String _scheduleDate(PagoProgramadoModel schedule) =>
@@ -893,8 +1175,8 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
   }
 
   Future<void> _pickFile() async {
-    final file = await createFilePlatform().chooseFile();
-    if (!mounted || file == null) return;
+    final file = await ref.read(paymentEvidencePickerProvider)();
+    if (!mounted || _saving || file == null) return;
     final validation = validateEvidence(file);
     setState(() {
       _fileError = validation;
@@ -903,7 +1185,12 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
   }
 
   Future<void> _save(UserRole role, List<ContratoModel> contracts) async {
-    if (!_formKey.currentState!.validate() || _saving) return;
+    if (_saving) return;
+    if (_savedId != null || _pendingCreate != null) {
+      await _saveReal(role);
+      return;
+    }
+    if (!(_formKey.currentState?.validate() ?? false)) return;
     if (_date == null || _methodId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Selecciona fecha y método de pago.')));
@@ -912,58 +1199,32 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
     final contract = _findContract(contracts);
     final amount = _parsedAmount();
     if (contract == null || amount == null) return;
-    setState(() => _saving = true);
-    final controller = ref.read(pagosControllerProvider(role).notifier);
     if (!AppEnv.demoMode) {
-      try {
-        final payload = <String, dynamic>{
-          'forma_pago_id': _methodId,
-          'monto': amount.toString(),
-          'fecha_pago': _date!.toUtc().toIso8601String(),
-          'observaciones': _observations.text.trim().isEmpty
-              ? null
-              : _observations.text.trim(),
-          if (_isCash) 'folio_recibo': _receipt.text.trim(),
-          if (_isCash) 'recibido_por': _receivedById,
+      final payload = <String, dynamic>{
+        'forma_pago_id': _methodId,
+        'monto': amount.toString(),
+        'fecha_pago': _date!.toUtc().toIso8601String(),
+        'observaciones': _observations.text.trim().isEmpty
+            ? null
+            : _observations.text.trim(),
+        if (_isCash) 'recibido_por': _receivedById,
+      };
+      if (widget.paymentId == null) {
+        _pendingCreate = {
+          ...payload,
+          'solicitud_id': _newRequestId(),
+          'contrato_id': contract.id,
+          if (_scheduleId != null) 'pago_programado_id': _scheduleId,
+          if (_reference.text.trim().isNotEmpty)
+            'referencia_pago': _reference.text.trim(),
         };
-        if (_savedId == null) {
-          final saved = widget.paymentId == null
-              ? await controller.createApi({
-                  ...payload,
-                  'contrato_id': contract.id,
-                  if (_scheduleId != null) 'pago_programado_id': _scheduleId,
-                  if (_reference.text.trim().isNotEmpty)
-                    'referencia_pago': _reference.text.trim()
-                })
-              : await controller.correctApi(widget.paymentId!,
-                  {...payload, 'motivo': _reason.text.trim()});
-          _savedId = saved.id;
-        }
-        final repository = ref.read(pagosRepositoryProvider);
-        for (final file in List<SelectedFile>.of(_files)) {
-          await repository.upload(_savedId!, file);
-          _files.remove(file);
-        }
-        ref.invalidate(pagoDetailProvider(_savedId!));
-        if (mounted) context.go('/pagos/$_savedId');
-      } catch (error) {
-        if (mounted) {
-          final savedMessage = _savedId == null
-              ? ''
-              : 'El pago ya fue guardado. Falta completar la evidencia. ';
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(
-                  '$savedMessage${ApiErrorModel.fromObject(error).message}')));
-          if (_savedId != null) {
-            ref.invalidate(pagoDetailProvider(_savedId!));
-            context.go('/pagos/$_savedId');
-          }
-        }
-      } finally {
-        if (mounted) setState(() => _saving = false);
       }
+      await _saveReal(role,
+          correction: {...payload, 'motivo': _reason.text.trim()});
       return;
     }
+    setState(() => _saving = true);
+    final controller = ref.read(pagosControllerProvider(role).notifier);
     final payment = widget.paymentId == null
         ? controller.createPayment(
             contract: contract,
@@ -974,7 +1235,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             reference: _reference.text.trim(),
             observations: _observations.text.trim(),
             scheduleId: _scheduleId,
-            receiptFolio: _receipt.text.trim(),
+            receiptFolio: null,
             receivedBy: _receivedById,
             evidenceFiles: _files,
           )
@@ -988,7 +1249,7 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
             reference: _reference.text.trim(),
             observations: _observations.text.trim(),
             scheduleId: _scheduleId,
-            receiptFolio: _receipt.text.trim(),
+            receiptFolio: _historicalReceipt,
             receivedBy: _receivedById,
             existingEvidence: _existingEvidence,
             evidenceFiles: _files,
@@ -996,5 +1257,157 @@ class _PagoFormPageState extends ConsumerState<PagoFormPage> {
     if (!mounted) return;
     setState(() => _saving = false);
     context.go('/pagos/${payment.id}');
+  }
+
+  bool get _detailsLocked =>
+      _saving || _savedId != null || _pendingCreate != null;
+
+  Future<void> _deleteEvidence(EvidenciaPagoModel file) async {
+    final reason = file.canRetryDeletion
+        ? file.retiredReason
+        : await confirmFileDeletion(context,
+            title: '¿Eliminar evidencia?', fileName: file.name);
+    if (!mounted || reason == null || _saving) return;
+    final id = widget.paymentId!;
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(pagosRepositoryProvider)
+          .deleteEvidence(id, file.id, reason);
+      if (mounted) {
+        _stagedEvidence.remove(file.id);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Evidencia eliminada definitivamente.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(paymentApiMessage(error))));
+      }
+    } finally {
+      if (mounted) {
+        ref.invalidate(pagoDetailProvider(id));
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  Future<void> _leave(BuildContext context) async {
+    if (_saving) return;
+    final pendingId = _pendingCreate?['solicitud_id'] as String?;
+    if (_savedId != null || pendingId == null) {
+      context.go(_savedId == null ? '/pagos' : '/pagos/$_savedId');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await ref.read(pagosRepositoryProvider).detail(pendingId);
+      if (!context.mounted) return;
+      context.go('/pagos/$pendingId');
+    } catch (error) {
+      if (!context.mounted) return;
+      final status = error is DioException ? error.response?.statusCode : null;
+      final message = status == 404
+          ? 'Todavía no se localiza el pago. Puedes reintentar la misma solicitud.'
+          : paymentApiMessage(error);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveReal(UserRole role,
+      {Map<String, dynamic>? correction}) async {
+    final controller = ref.read(pagosControllerProvider(role).notifier);
+    final repository = ref.read(pagosRepositoryProvider);
+    final actor = ref.read(authControllerProvider).valueOrNull?.id;
+    setState(() => _saving = true);
+    try {
+      if (_savedId == null) {
+        final pending = _pendingCreate;
+        if (pending == null && _coordinatedCorrection) {
+          final paymentId = widget.paymentId!;
+          final currentFiles =
+              ref.read(pagoDetailProvider(paymentId)).valueOrNull?.evidencias ??
+                  _existingEvidence;
+          if (currentFiles.any((file) => file.deletion == 'pendiente')) {
+            throw const FormatException(
+                'Completa el borrado de la evidencia anterior antes de reenviar.');
+          }
+          final method = correction!['forma_pago_id'] as int;
+          for (final file in List<SelectedFile>.of(_files)) {
+            if (ref.read(authControllerProvider).valueOrNull?.id != actor) {
+              return;
+            }
+            final staged = await repository.upload(paymentId, file,
+                correctionMethod: method);
+            if (!mounted) return;
+            _stagedEvidence[staged.id] = staged;
+            _files.remove(file);
+          }
+        }
+        if (ref.read(authControllerProvider).valueOrNull?.id != actor) return;
+        final payment = pending == null
+            ? await controller.correctApi(widget.paymentId!, correction!)
+            : await controller.createApi(pending);
+        if (!mounted) return;
+        if (pending != null && payment.id != pending['solicitud_id']) {
+          throw const FormatException(
+              'El servidor devolvió un identificador de pago distinto.');
+        }
+        if (pending == null && payment.id != widget.paymentId) {
+          throw const FormatException(
+              'La corrección devolvió un identificador de pago distinto.');
+        }
+        _savedId = payment.id;
+        ref.invalidate(pagoDetailProvider(payment.id));
+        _pendingCreate = null;
+        _creationUnconfirmed = false;
+      }
+      final id = _savedId!;
+      for (final file in List<SelectedFile>.of(_files)) {
+        if (ref.read(authControllerProvider).valueOrNull?.id != actor) return;
+        await repository.upload(id, file);
+        if (!mounted) return;
+        _files.remove(file);
+        ref.invalidate(pagoDetailProvider(id));
+      }
+      context.go('/pagos/$id');
+    } catch (error) {
+      if (!mounted) return;
+      if (_pendingCreate != null) {
+        final status =
+            error is DioException ? error.response?.statusCode : null;
+        if (!_creationUnconfirmed &&
+            const {400, 401, 403, 404, 409, 422}.contains(status)) {
+          _pendingCreate = null;
+        } else {
+          _creationUnconfirmed = true;
+        }
+      }
+      final message =
+          error is FormatException ? error.message : paymentApiMessage(error);
+      if (_savedId != null) {
+        ref.invalidate(pagoDetailProvider(_savedId!));
+      } else if (_coordinatedCorrection && widget.paymentId != null) {
+        ref.invalidate(pagoDetailProvider(widget.paymentId!));
+      }
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String _newRequestId() {
+    final random = Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex =
+        bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 }

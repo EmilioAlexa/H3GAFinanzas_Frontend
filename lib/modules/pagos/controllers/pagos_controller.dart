@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/config/env.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/notifications/notification_updates.dart';
 import '../../../core/platform/selected_file.dart';
 import '../../auth/auth.dart';
 import '../../contratos/contratos.dart';
@@ -17,12 +18,22 @@ import '../repositories/pagos_repository.dart';
 
 final pagosRepositoryProvider = Provider<PagosRepository>((ref) {
   ref.watch(authControllerProvider);
-  return PagosRepository(dio: ref.watch(apiClientProvider));
+  return PagosRepository(
+    dio: ref.watch(apiClientProvider),
+    onPaymentChange: () =>
+        ref.read(notificationUpdatesProvider.notifier).state++,
+  );
 });
 final pagosControllerProvider = StateNotifierProvider.family<PagosController,
-        AsyncValue<PagosState?>, UserRole>(
-    (ref, role) => PagosController(ref.watch(pagosRepositoryProvider), role,
-        demoMode: AppEnv.demoMode));
+    AsyncValue<PagosState?>, UserRole>((ref, role) {
+  final session = ref.watch(authControllerProvider).valueOrNull;
+  return PagosController(
+    ref.watch(pagosRepositoryProvider),
+    role,
+    demoMode: AppEnv.demoMode,
+    loadOnCreate: AppEnv.demoMode || session?.role == role,
+  );
+});
 
 class PagosState {
   const PagosState(
@@ -33,9 +44,13 @@ class PagosState {
 }
 
 class PagosController extends StateNotifier<AsyncValue<PagosState?>> {
-  PagosController(this._repository, this._role, {required this.demoMode})
-      : super(const AsyncLoading()) {
-    unawaited(load());
+  PagosController(
+    this._repository,
+    this._role, {
+    required this.demoMode,
+    bool loadOnCreate = true,
+  }) : super(const AsyncLoading()) {
+    if (loadOnCreate) unawaited(load());
   }
 
   final PagosRepository _repository;
@@ -81,13 +96,13 @@ class PagosController extends StateNotifier<AsyncValue<PagosState?>> {
 
   Future<PagoModel> createApi(Map<String, dynamic> payload) async {
     final payment = await _repository.create(payload);
-    if (mounted) await load();
+    if (mounted) unawaited(load());
     return payment;
   }
 
   Future<PagoModel> correctApi(String id, Map<String, dynamic> payload) async {
     final payment = await _repository.correct(id, payload);
-    if (mounted) await load();
+    if (mounted) unawaited(load());
     return payment;
   }
 

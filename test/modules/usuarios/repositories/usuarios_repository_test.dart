@@ -19,6 +19,18 @@ void main() {
     expect(users.single.activo, isTrue);
   });
 
+  test('real assignable role list excludes auxiliary roles', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
+      ..httpClientAdapter = _RolesAdapter();
+    final roles = await UsuariosRepository(dio: dio).loadRoles();
+    expect(roles.map((role) => role.nombre), {
+      'Administrador',
+      'Administrador Financiero',
+      'Asesor',
+    });
+    expect(roles, hasLength(3));
+  });
+
   test('demo list has users in all three backend roles and both states', () {
     final users = UsuariosRepository().listDemo();
 
@@ -64,6 +76,66 @@ void main() {
     expect(
         (await repository.changeStatusDemo(created.id, false)).activo, isFalse);
   });
+
+  test('delete maps dependency conflict to a clear business message', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
+      ..httpClientAdapter = _DeleteAdapter(
+        409,
+        '{"message":"No se puede eliminar este usuario porque tiene registros asociados."}',
+      );
+
+    await expectLater(
+      UsuariosRepository(dio: dio).delete('suspended-user'),
+      throwsA(isA<UsuariosRepositoryException>().having(
+        (error) => error.message,
+        'message',
+        'No se puede eliminar este usuario porque tiene clientes, contratos, pagos u otros registros asociados. Puedes mantener su cuenta suspendida para conservar la información.',
+      )),
+    );
+  });
+
+  test('delete never exposes Cannot DELETE or Dio technical text', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
+      ..httpClientAdapter = _DeleteAdapter(
+        404,
+        'Cannot DELETE /api/usuarios/suspended-user',
+        contentType: 'text/plain',
+      );
+
+    await expectLater(
+      UsuariosRepository(dio: dio).delete('suspended-user'),
+      throwsA(isA<UsuariosRepositoryException>().having(
+        (error) => error.message,
+        'message',
+        'No se pudo eliminar el usuario en este momento. Inténtalo de nuevo más tarde.',
+      )),
+    );
+  });
+
+  test('delete distinguishes forbidden and already missing users', () async {
+    final forbidden = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
+      ..httpClientAdapter = _DeleteAdapter(403, '{"message":"Forbidden"}');
+    final missing = Dio(BaseOptions(baseUrl: 'https://api.example.test'))
+      ..httpClientAdapter = _DeleteAdapter(
+          404, '{"message":"Usuario no encontrado"}');
+
+    await expectLater(
+      UsuariosRepository(dio: forbidden).delete('user'),
+      throwsA(isA<UsuariosRepositoryException>().having(
+        (error) => error.message,
+        'message',
+        'No tienes permisos para eliminar usuarios.',
+      )),
+    );
+    await expectLater(
+      UsuariosRepository(dio: missing).delete('user'),
+      throwsA(isA<UsuariosRepositoryException>().having(
+        (error) => error.message,
+        'message',
+        'El usuario ya no existe o ya fue eliminado.',
+      )),
+    );
+  });
 }
 
 class _UsersAdapter implements HttpClientAdapter {
@@ -81,6 +153,48 @@ class _UsersAdapter implements HttpClientAdapter {
         Headers.contentTypeHeader: [Headers.jsonContentType]
       },
     );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _RolesAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    return ResponseBody.fromString(
+      '[{"id":1,"nombre":"Administrador"},'
+      '{"id":2,"nombre":"Administrador Financiero"},'
+      '{"id":3,"nombre":"Asesor"},'
+      '{"id":4,"nombre":"auxiliar administrativo"}]',
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType]
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _DeleteAdapter implements HttpClientAdapter {
+  _DeleteAdapter(this.statusCode, this.body,
+      {this.contentType = Headers.jsonContentType});
+
+  final int statusCode;
+  final String body;
+  final String contentType;
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    expect(options.method, 'DELETE');
+    expect(options.path, startsWith('/usuarios/'));
+    return ResponseBody.fromString(body, statusCode, headers: {
+      Headers.contentTypeHeader: [contentType]
+    });
   }
 
   @override

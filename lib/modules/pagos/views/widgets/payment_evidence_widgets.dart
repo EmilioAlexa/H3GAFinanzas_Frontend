@@ -2,13 +2,36 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
+import '../../../../core/demo/demo_evidence_assets.dart';
 import '../../../../core/network/api_error_model.dart';
 import '../../../../core/platform/file_platform_factory.dart';
+import '../../../../core/platform/selected_file.dart';
 import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../controllers/pagos_controller.dart';
 import '../../models/evidencia_pago_model.dart';
+import '../../models/payment_api_error.dart';
 import '../../models/payment_evidence_validation.dart';
+
+final paymentEvidencePickerProvider =
+    Provider<Future<SelectedFile?> Function()>((ref) {
+  return () => createFilePlatform().chooseFile();
+});
+
+Future<void> downloadPaymentEvidence(
+    BuildContext context, WidgetRef ref, EvidenciaPagoModel evidence) async {
+  try {
+    final bytes = await ref.read(pagosRepositoryProvider).download(evidence.id);
+    if (context.mounted) {
+      await createFilePlatform().downloadFile(evidence.name, bytes);
+    }
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(paymentApiMessage(error))));
+    }
+  }
+}
 
 class PaymentEvidenceUploadButton extends ConsumerStatefulWidget {
   const PaymentEvidenceUploadButton({required this.paymentId, super.key});
@@ -32,11 +55,12 @@ class _PaymentEvidenceUploadButtonState
     if (_uploading) return;
     setState(() => _uploading = true);
     try {
-      final file = await createFilePlatform().chooseFile();
+      final file = await ref.read(paymentEvidencePickerProvider)();
       if (file == null || !mounted) return;
       final validation = validatePaymentEvidence(file);
       if (validation != null) throw StateError(validation);
-      final session = ref.read(authControllerProvider).valueOrNull!;
+      final session = ref.read(authControllerProvider).valueOrNull;
+      if (session == null) throw StateError('Tu sesión expiró.');
       await ref.read(pagosRepositoryProvider).upload(widget.paymentId, file);
       if (!mounted) return;
       ref.invalidate(pagoDetailProvider(widget.paymentId));
@@ -46,7 +70,7 @@ class _PaymentEvidenceUploadButtonState
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(error is StateError
                 ? error.message.toString()
-                : ApiErrorModel.fromObject(error).message)));
+                : paymentApiMessage(error))));
       }
     } finally {
       if (mounted) setState(() => _uploading = false);
@@ -71,7 +95,11 @@ class _PaymentEvidenceViewer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<Uint8List?> state = evidence.demoOnly
-        ? AsyncData(evidence.previewBytes)
+        ? evidence.previewBytes != null
+            ? AsyncData(evidence.previewBytes)
+            : evidence.previewAsset != null
+                ? ref.watch(demoEvidenceAssetProvider(evidence.previewAsset!))
+                : const AsyncData(null)
         : ref.watch(evidenceBytesProvider(evidence.id));
     return Column(children: [
       Row(children: [
@@ -91,8 +119,15 @@ class _PaymentEvidenceViewer extends ConsumerWidget {
             title: 'No se pudo descargar la evidencia',
             message: ApiErrorModel.fromObject(error).message,
             action: TextButton(
-                onPressed: () =>
-                    ref.invalidate(evidenceBytesProvider(evidence.id)),
+                onPressed: () {
+                  if (evidence.demoOnly && evidence.previewAsset != null) {
+                    ref.invalidate(
+                      demoEvidenceAssetProvider(evidence.previewAsset!),
+                    );
+                  } else {
+                    ref.invalidate(evidenceBytesProvider(evidence.id));
+                  }
+                },
                 child: const Text('Reintentar'))),
         data: (bytes) => bytes == null
             ? const Center(child: Text('Vista previa no disponible.'))

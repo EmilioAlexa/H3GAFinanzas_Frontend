@@ -1,5 +1,4 @@
 import 'package:decimal/decimal.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +19,7 @@ import '../../../../core/widgets/app_state_panel.dart';
 import '../../../auth/auth.dart';
 import '../../controllers/dashboard_controller.dart';
 import '../../models/dashboard_model.dart';
+import '../widgets/dashboard_weekly_chart.dart';
 
 class DashboardPage extends ConsumerWidget {
   const DashboardPage({super.key});
@@ -76,7 +76,9 @@ class DashboardPage extends ConsumerWidget {
     AuthSessionModel session,
     DashboardModel model,
   ) {
-    final date = DateFormat('EEEE, d MMMM', 'es_MX').format(DateTime.now());
+    final today =
+        model.isRealData ? dashboardCancunTime(DateTime.now()) : DateTime.now();
+    final date = DateFormat('EEEE, d MMMM', 'es_MX').format(today);
     final firstName = session.name.trim().split(RegExp(r'\s+')).first;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -328,16 +330,15 @@ class DashboardPage extends ConsumerWidget {
       Column(
         children: [
           _responsivePair(
-            context,
             size,
             _incomePanel(context, model),
             _attentionPanel(context, model),
             firstFlex: 3,
             secondFlex: 2,
+            equalHeight: true,
           ),
           const SizedBox(height: AppTheme.space5),
           _responsivePair(
-            context,
             size,
             _collectionsPanel(context, model.collections),
             _activityPanel(context, model.recentActivity),
@@ -354,27 +355,31 @@ class DashboardPage extends ConsumerWidget {
     WindowSizeClass size,
   ) =>
       _responsivePair(
-        context,
         size,
         _taskPanel(
           context,
           title: 'Mis clientes prioritarios',
           description: 'Operaciones que requieren seguimiento',
           tasks: model.advisorPriorities,
+          emptyMessage: model.isRealData
+              ? 'No hay próximos cobros disponibles para mostrar.'
+              : null,
         ),
         _taskPanel(
           context,
           title: 'Mi agenda',
           description: 'Acciones pendientes',
           tasks: model.advisorAgenda,
-          badge: '6 pendientes',
+          badge: model.isRealData ? null : '6 pendientes',
+          emptyMessage: model.isRealData
+              ? 'No hay acciones disponibles para mostrar.'
+              : null,
         ),
         firstFlex: 3,
         secondFlex: 2,
       );
 
   Widget _responsivePair(
-    BuildContext context,
     WindowSizeClass size,
     Widget first,
     Widget second, {
@@ -392,16 +397,27 @@ class DashboardPage extends ConsumerWidget {
         ],
       );
     }
-    final row = Row(
-      crossAxisAlignment:
-          equalHeight ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
+    if (equalHeight) {
+      return Table(
+        columnWidths: {
+          0: FlexColumnWidth(firstFlex.toDouble()),
+          1: const FixedColumnWidth(AppTheme.space5),
+          2: FlexColumnWidth(secondFlex.toDouble()),
+        },
+        defaultVerticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
+        children: [
+          TableRow(children: [first, const SizedBox.shrink(), second])
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(flex: firstFlex, child: first),
         const SizedBox(width: AppTheme.space5),
         Expanded(flex: secondFlex, child: second),
       ],
     );
-    return equalHeight ? IntrinsicHeight(child: row) : row;
   }
 
   Widget _incomePanel(BuildContext context, DashboardModel model) => _panel(
@@ -426,7 +442,9 @@ class DashboardPage extends ConsumerWidget {
                       const Text('Total validado'),
                       const SizedBox(height: AppTheme.space1),
                       Text(
-                        MoneyFormatter.format(model.totalValidated!),
+                        model.totalValidated == null
+                            ? 'No disponible'
+                            : MoneyFormatter.format(model.totalValidated!),
                         style: Theme.of(context)
                             .textTheme
                             .headlineMedium
@@ -440,13 +458,7 @@ class DashboardPage extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: AppTheme.space3),
-            Semantics(
-              label: _chartDescription(model.weeklyIncome),
-              child: SizedBox(
-                height: 180,
-                child: BarChart(_incomeChartData(model.weeklyIncome)),
-              ),
-            ),
+            DashboardWeeklyChart(model: model),
             const Divider(height: AppTheme.space6),
             _serviceLegend(context, model.serviceBreakdown),
           ],
@@ -459,81 +471,19 @@ class DashboardPage extends ConsumerWidget {
           vertical: AppTheme.space2,
         ),
         decoration: BoxDecoration(
-          color: AppTheme.successBackground,
+          color: change < Decimal.zero
+              ? AppTheme.dangerBackground
+              : AppTheme.successBackground,
           borderRadius: BorderRadius.circular(AppTheme.radiusPill),
         ),
         child: Text(
-          '+${change.toString()}%',
-          style: const TextStyle(
-            color: AppTheme.success,
+          '${change > Decimal.zero ? '+' : ''}$change%',
+          style: TextStyle(
+            color: change < Decimal.zero ? AppTheme.danger : AppTheme.success,
             fontWeight: FontWeight.w600,
           ),
         ),
       );
-
-  BarChartData _incomeChartData(List<DashboardChartPoint> points) {
-    final maxValue =
-        points.map((point) => point.amount.toDouble()).fold<double>(
-                  0,
-                  (largest, value) => largest > value ? largest : value,
-                ) *
-            1.2;
-    return BarChartData(
-      maxY: maxValue,
-      minY: 0,
-      gridData: const FlGridData(show: false),
-      borderData: FlBorderData(show: false),
-      titlesData: FlTitlesData(
-        leftTitles: const AxisTitles(
-          sideTitles: SideTitles(showTitles: false),
-        ),
-        rightTitles: const AxisTitles(
-          sideTitles: SideTitles(showTitles: false),
-        ),
-        topTitles: const AxisTitles(
-          sideTitles: SideTitles(showTitles: false),
-        ),
-        bottomTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 24,
-            getTitlesWidget: (value, meta) {
-              final index = value.toInt();
-              if (index < 0 || index >= points.length) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: const EdgeInsets.only(top: AppTheme.space1),
-                child: Text(
-                  points[index].label,
-                  style: const TextStyle(color: AppTheme.muted, fontSize: 12),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-      barGroups: [
-        for (var index = 0; index < points.length; index++)
-          BarChartGroupData(
-            x: index,
-            barRods: [
-              BarChartRodData(
-                toY: points[index].amount.toDouble(),
-                color: index == 5 ? AppTheme.primary : AppTheme.secondaryTint,
-                width: 22,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(AppTheme.radiusSmall),
-                ),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-
-  String _chartDescription(List<DashboardChartPoint> points) =>
-      'Ingresos semanales: ${points.map((point) => '${point.label}, ${MoneyFormatter.format(point.amount)}').join('; ')}.';
 
   Widget _serviceLegend(
     BuildContext context,
@@ -563,7 +513,14 @@ class DashboardPage extends ConsumerWidget {
                       width: 9,
                       height: 9,
                       decoration: BoxDecoration(
-                        color: colors[index % colors.length],
+                        color: switch (
+                            dashboardServiceCode(items[index].label)) {
+                          'M40' => AppTheme.primary,
+                          'APD' => AppTheme.secondary,
+                          'M10' => AppTheme.infoBase,
+                          'M40R' => AppTheme.gold,
+                          _ => colors[index % colors.length],
+                        },
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),
@@ -580,7 +537,9 @@ class DashboardPage extends ConsumerWidget {
                     ),
                     const SizedBox(width: AppTheme.space1),
                     Text(
-                      '${items[index].percentage.toString()}%',
+                      items[index].percentage == null
+                          ? '—'
+                          : '${items[index].percentage}%',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -598,12 +557,18 @@ class DashboardPage extends ConsumerWidget {
         title: 'Requieren atención',
         description: 'Prioridades para hoy',
         tasks: model.attentionItems,
-        badge: '${model.attentionCount} pendientes',
-        footer: _nextCutNote(context),
+        badge: model.attentionCount == null
+            ? 'Pendientes no disponibles'
+            : '${model.attentionCount} pendientes',
+        footer: _nextCutNote(context, model),
+        emptyMessage: model.isRealData
+            ? 'No hay pagos por validar ni cobros vencidos reportados.'
+            : null,
       );
 
-  Widget _nextCutNote(BuildContext context) {
-    final today = DateTime.now();
+  Widget _nextCutNote(BuildContext context, DashboardModel model) {
+    final today =
+        model.isRealData ? dashboardCancunTime(DateTime.now()) : DateTime.now();
     final daysUntilThursday = (DateTime.thursday - today.weekday + 7) % 7;
     final nextCut =
         DateTime(today.year, today.month, today.day + daysUntilThursday);
@@ -641,7 +606,6 @@ class DashboardPage extends ConsumerWidget {
                     color: AppTheme.inkSecondary,
                   ),
                 ),
-                const Text('El periodo financiero va de viernes a jueves.'),
                 TextButton(
                   onPressed: () => context.go('/cortes'),
                   child: const Text('Consultar cortes'),
@@ -661,6 +625,7 @@ class DashboardPage extends ConsumerWidget {
     required List<DashboardTask> tasks,
     String? badge,
     Widget? footer,
+    String? emptyMessage,
   }) =>
       _panel(
         context,
@@ -669,6 +634,12 @@ class DashboardPage extends ConsumerWidget {
         badge: badge,
         child: Column(
           children: [
+            if (tasks.isEmpty && emptyMessage != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppTheme.space3),
+                child: Text(emptyMessage,
+                    style: const TextStyle(color: AppTheme.muted)),
+              ),
             for (final task in tasks)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -745,13 +716,21 @@ class DashboardPage extends ConsumerWidget {
         ),
         child: Column(
           children: [
+            if (collections.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppTheme.space3),
+                child: Text(
+                    'No hay cobros programados para los siguientes 7 días.',
+                    style: TextStyle(color: AppTheme.muted)),
+              ),
             for (var index = 0; index < collections.length; index++) ...[
               if (index > 0) const Divider(height: AppTheme.space2),
               Semantics(
                 button: true,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppTheme.radiusField),
-                  onTap: () => context.go('/pagos'),
+                  onTap: () =>
+                      context.go(dashboardCollectionRoute(collections[index])),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       vertical: AppTheme.space2,
@@ -826,6 +805,12 @@ class DashboardPage extends ConsumerWidget {
         ),
         child: Column(
           children: [
+            if (activity.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppTheme.space3),
+                child: Text('No hay actividad reciente disponible.',
+                    style: TextStyle(color: AppTheme.muted)),
+              ),
             for (final item in activity)
               ListTile(
                 contentPadding: EdgeInsets.zero,

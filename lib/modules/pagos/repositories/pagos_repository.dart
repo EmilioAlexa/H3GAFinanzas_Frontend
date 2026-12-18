@@ -4,6 +4,7 @@ import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/platform/selected_file.dart';
+import '../../../core/utils/financial_date_format.dart';
 import '../../auth/models/user_role_model.dart';
 import '../../contratos/contratos.dart';
 import '../fixtures/pagos_demo_fixtures.dart';
@@ -14,8 +15,9 @@ import '../models/pago_programado_model.dart';
 import '../models/payment_evidence_validation.dart';
 
 class PagosRepository {
-  PagosRepository({this.dio});
+  PagosRepository({this.dio, this.onPaymentChange});
   final Dio? dio;
+  final void Function()? onPaymentChange;
 
   Future<({List<PagoModel> data, int page, int total, int totalPages})> page({
     int page = 1,
@@ -71,6 +73,11 @@ class PagosRepository {
           .map(PagoProgramadoModel.fromJson)
           .toList();
 
+  Future<PagoProgramadoModel> schedule(String id) async =>
+      PagoProgramadoModel.fromJson((await dio!
+              .get<Map<String, dynamic>>('/finanzas/pagos-programados/$id'))
+          .data!);
+
   Future<List<Map<String, dynamic>>> history(String id) async =>
       ((await dio!.get<List<dynamic>>('/finanzas/pagos/$id/historial')).data!)
           .map(pagoMap)
@@ -85,6 +92,13 @@ class PagosRepository {
           .map((e) => EvidenciaPagoModel.fromJson(pagoMap(e), method: method))
           .toList();
 
+  Future<void> deleteEvidence(
+      String paymentId, String evidenceId, String reason) async {
+    await dio!.patch<void>(
+        '/finanzas/pagos/$paymentId/evidencias/$evidenceId/eliminar',
+        data: {'motivo': reason});
+  }
+
   Future<PagoModel> detail(String id) async {
     final json =
         (await dio!.get<Map<String, dynamic>>('/finanzas/pagos/$id')).data!;
@@ -98,7 +112,7 @@ class PagosRepository {
       final state = pagoPersonName(e[
           'estados_pago_historial_estados_pago_estado_nuevo_idToestados_pago']);
       return [
-        e['fecha_cambio'],
+        FinancialDateFormat.instant(e['fecha_cambio']),
         state,
         pagoPersonName(e['usuarios']),
         e['comentario']
@@ -110,35 +124,43 @@ class PagosRepository {
         corrections: results[2] as List<Map<String, dynamic>>);
   }
 
+  Future<Map<String, dynamic>> _notifyAfterChange(
+      Future<Response<Map<String, dynamic>>> request) async {
+    final response = await request;
+    onPaymentChange?.call();
+    return response.data!;
+  }
+
   Future<PagoModel> create(Map<String, dynamic> payload) async =>
-      PagoModel.fromJson((await dio!
-              .post<Map<String, dynamic>>('/finanzas/pagos', data: payload))
-          .data!);
+      PagoModel.fromJson(await _notifyAfterChange(
+          dio!.post<Map<String, dynamic>>('/finanzas/pagos', data: payload)));
+
   Future<PagoModel> correct(String id, Map<String, dynamic> payload) async =>
-      PagoModel.fromJson((await dio!.patch<Map<String, dynamic>>(
-              '/finanzas/pagos/$id/corregir',
-              data: payload))
-          .data!);
+      PagoModel.fromJson(await _notifyAfterChange(dio!
+          .patch<Map<String, dynamic>>('/finanzas/pagos/$id/corregir',
+              data: payload)));
+
   Future<PagoModel> review(String id, String action, String comment) async =>
-      PagoModel.fromJson((await dio!
-              .patch<Map<String, dynamic>>('/finanzas/pagos/$id/estado', data: {
+      PagoModel.fromJson(await _notifyAfterChange(
+          dio!.patch<Map<String, dynamic>>('/finanzas/pagos/$id/estado', data: {
         'accion': action,
-        'comentario': comment.trim().isEmpty ? null : comment.trim()
-      }))
-          .data!);
+        'comentario': comment.trim().isEmpty ? null : comment.trim(),
+      })));
+
   Future<PagoProgramadoModel> createSchedule(
           Map<String, dynamic> payload) async =>
-      PagoProgramadoModel.fromJson((await dio!.post<Map<String, dynamic>>(
-              '/finanzas/pagos-programados',
-              data: payload))
-          .data!);
-  Future<PagoProgramadoModel> cancelSchedule(String id, String reason) async =>
-      PagoProgramadoModel.fromJson((await dio!.patch<Map<String, dynamic>>(
-              '/finanzas/pagos-programados/$id/cancelar',
-              data: {'motivo': reason.trim()}))
-          .data!);
+      PagoProgramadoModel.fromJson(await _notifyAfterChange(dio!
+          .post<Map<String, dynamic>>('/finanzas/pagos-programados',
+              data: payload)));
 
-  Future<EvidenciaPagoModel> upload(String paymentId, SelectedFile file) async {
+  Future<PagoProgramadoModel> cancelSchedule(String id, String reason) async =>
+      PagoProgramadoModel.fromJson(await _notifyAfterChange(dio!
+          .patch<Map<String, dynamic>>(
+              '/finanzas/pagos-programados/$id/cancelar',
+              data: {'motivo': reason.trim()})));
+
+  Future<EvidenciaPagoModel> upload(String paymentId, SelectedFile file,
+      {int? correctionMethod}) async {
     final validation = validatePaymentEvidence(file);
     if (validation != null) throw StateError(validation);
     final body = FormData.fromMap({
@@ -151,6 +173,8 @@ class PagosRepository {
     });
     return EvidenciaPagoModel.fromJson((await dio!.post<Map<String, dynamic>>(
             '/finanzas/pagos/$paymentId/evidencias',
+            queryParameters: correctionMethod == null
+                ? null : {'forma_pago_correccion': correctionMethod},
             data: body))
         .data!);
   }
@@ -198,7 +222,7 @@ class PagosRepository {
     }
     if (role == UserRole.administrador &&
         payment.estado != 'Por revisar' &&
-        payment.estado != 'Pendiente de autorización') {
+        payment.estado != 'por autorizar') {
       throw StateError(
           'El pago no está disponible para una decisión administrativa.');
     }
@@ -224,7 +248,7 @@ class PagosRepository {
 
     final (nextId, nextStatus) = switch (action) {
       'rechazar' => (5, 'Rechazado'),
-      'enviar_a_autorizacion' => (4, 'Pendiente de autorización'),
+      'enviar_a_autorizacion' => (4, 'por autorizar'),
       _ => (3, 'Validado'),
     };
     final note = comment.trim().isEmpty ? '' : ' · ${comment.trim()}';
