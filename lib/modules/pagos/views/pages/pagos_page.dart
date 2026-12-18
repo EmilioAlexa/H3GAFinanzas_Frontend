@@ -173,7 +173,7 @@ class _PagosPageState extends ConsumerState<PagosPage> {
               controller: _search,
               onChanged: (v) => setState(() => _query = v),
               decoration: const InputDecoration(
-                  hintText: 'Folio, cliente o referencia',
+                  hintText: 'Buscar por folio o cliente',
                   prefixIcon: Icon(Icons.search),
                   isDense: true,
                   contentPadding:

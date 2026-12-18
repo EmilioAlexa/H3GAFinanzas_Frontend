@@ -333,7 +333,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
         _page = 1;
       }),
       decoration: const InputDecoration(
-        hintText: 'Buscar por nombre, folio o CURP…',
+        hintText: 'Buscar por nombre',
         prefixIcon: Icon(Icons.search),
         isDense: true,
         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
