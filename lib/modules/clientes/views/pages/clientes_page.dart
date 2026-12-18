@@ -676,8 +676,8 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
       builder: (dialogContext) => AppDialog(
         title: paused ? 'Reactivar cliente' : 'Pausar cliente',
         description: paused
-            ? 'El cliente volverÃ¡ a aparecer como activo.'
-            : 'El cliente dejarÃ¡ de aparecer como activo.',
+            ? 'El cliente volverá a aparecer como activo.'
+            : 'El cliente dejará de aparecer como activo.',
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -1180,7 +1180,7 @@ class _ClientesPageState extends ConsumerState<ClientesPage> {
     if (value == null || value.trim().isEmpty) return null;
     return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value.trim())
         ? null
-        : 'Correo no vÃ¡lido';
+        : 'Correo no válido';
   }
 
   String? _nullable(String value) => value.trim().isEmpty ? null : value.trim();

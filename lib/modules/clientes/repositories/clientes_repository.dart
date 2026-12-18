@@ -237,7 +237,7 @@ class ClientesRepository {
   ClienteModel toggleStatusDemo(String clientId) {
     _requireDemoMode();
     final index = _clients.indexWhere((client) => client.id == clientId);
-    if (index < 0) throw StateError('No se encontrÃ³ el cliente de demo.');
+    if (index < 0) throw StateError('No se encontró el cliente de demo.');
     final current = _clients[index];
     final metadata = current.demoMetadata;
     if (metadata == null) return current;
