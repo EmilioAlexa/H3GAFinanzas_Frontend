@@ -299,12 +299,7 @@ class ReportIncomeChart extends StatelessWidget {
         if (previous != null && variation == null)
           const Padding(
               padding: EdgeInsets.only(top: 6),
-              child: Text(
-<<<<<<< HEAD
-                  'Variación no calculable: el periodo anterior no tuvo ingresos.',
-=======
-                  'VariaciÃ³n no calculable: el periodo anterior no tuvo ingresos.',
->>>>>>> origin/main
+              child: Text('Variación no calculable: el periodo anterior no tuvo ingresos.',
                   style: TextStyle(color: AppTheme.muted))),
         if (previous != null && report.comparisonPoints.isEmpty)
           const Padding(
