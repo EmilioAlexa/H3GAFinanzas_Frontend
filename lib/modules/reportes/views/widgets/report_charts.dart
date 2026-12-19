@@ -313,7 +313,7 @@ class ReportIncomeChart extends StatelessWidget {
 }
 
 double _comparisonSpotX(int index, int seriesLength, int currentLength) {
-  if (seriesLength <= 1) {
+  if (seriesLength <= 1) {  
     return currentLength <= 1 ? 0 : (currentLength - 1) / 2;
   }
   if (currentLength <= 1) return -1 + 2 * index / (seriesLength - 1);
